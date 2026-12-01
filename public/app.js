@@ -237,8 +237,20 @@ function gradientCss(g) {
   return `linear-gradient(135deg, ${g.map((c) => c.replace("0x", "#")).join(", ")})`;
 }
 
+const TIMEZONES = [
+  ["America/Sao_Paulo", "Brasília (BRT)"],
+  ["America/Manaus", "Manaus (AMT)"],
+  ["America/Noronha", "Fernando de Noronha"],
+  ["Europe/Lisbon", "Lisboa"],
+  ["America/New_York", "Nova York (EUA leste)"],
+  ["America/Los_Angeles", "Los Angeles (EUA oeste)"],
+  ["America/Mexico_City", "Cidade do México"],
+  ["Europe/Madrid", "Madri"],
+];
+
 function moldeForm(m = {}) {
   const st = S.status;
+  const ap = m.autopilot || {};
   return `<form class="card" id="mf">
     <h2>${m.id ? "Editar molde" : "Novo molde"}</h2>
     <p class="muted small">O molde guarda o jeito do canal. Todo vídeo produzido com ele segue esse estilo.</p>
@@ -263,6 +275,22 @@ function moldeForm(m = {}) {
       .join("")}</div>
     <input type="hidden" name="style" value="${esc(m.style || "dinamico")}">
     <div style="height:12px"></div>
+    <div class="ap-box">
+      <div class="row" style="justify-content:space-between">
+        <div><h3 style="margin:0">🤖 Piloto automático</h3><p class="muted small" style="margin:2px 0 0">Todo dia busca ideias novas, produz e agenda nos horários escolhidos. Sem você clicar.</p></div>
+        <label class="switch"><input type="checkbox" name="ap_enabled" ${ap.enabled ? "checked" : ""}><span></span></label>
+      </div>
+      <div class="grid cols-3" style="margin-top:12px">
+        <div><label>Postar no canal</label><select name="ap_channelId"><option value="">Só produzir (eu posto)</option>${S.channels.map((c) => `<option value="${c.id}" ${c.id === ap.channelId ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></div>
+        <div><label>Horários de postagem</label><input name="ap_times" value="${esc((ap.times || ["12:00", "18:00"]).join(", "))}" placeholder="ex: 09:00, 15:00, 21:00"></div>
+        <div><label>Fuso horário</label><select name="ap_timezone">${TIMEZONES.map(([v, l]) => `<option value="${v}" ${v === (ap.timezone || "America/Sao_Paulo") ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div><label>Termo de busca das ideias (vazio = nicho)</label><input name="ap_searchNiche" value="${esc(ap.searchNiche)}" placeholder="ex: mistérios não resolvidos"></div>
+        <div><label>Buscar vídeos dos últimos</label><select name="ap_days">${[7, 14, 30, 90, 180].map((d) => `<option value="${d}" ${d === (+ap.days || 30) ? "selected" : ""}>${d} dias</option>`).join("")}</select></div>
+        <div><label>Só canais com até (inscritos)</label><input name="ap_maxSubs" type="number" min="0" value="${esc(ap.maxSubs || "")}" placeholder="vazio = qualquer tamanho"></div>
+      </div>
+      <p class="small muted" id="apPreview" style="margin:10px 0 0"></p>
+    </div>
+    <div style="height:12px"></div>
     <div class="grid cols-2">
       <div><label>Instruções extras para o roteiro</label><textarea name="extra" placeholder="ex: sempre termine com uma pergunta para os comentários">${esc(m.extra)}</textarea></div>
       <div><label>Rodapé da descrição (links, produtos, redes)</label><textarea name="descriptionFooter" placeholder="ex: 📚 Meu e-book: https://…">${esc(m.descriptionFooter)}</textarea></div>
@@ -270,6 +298,17 @@ function moldeForm(m = {}) {
     <div style="height:12px"></div>
     <div class="row"><button>${m.id ? "Salvar alterações" : "Criar molde"}</button><button type="button" class="ghost" id="mfCancel">Cancelar</button></div>
   </form>`;
+}
+
+function apStatus(m) {
+  const ap = m.autopilot;
+  if (!ap?.enabled) return `<p class="small muted">🤖 Piloto desligado</p>`;
+  const ch = S.channels.find((c) => c.id === ap.channelId);
+  return `<div class="ap-status ${ap.lastError ? "bad" : ""}">
+    <b>🤖 Piloto ligado</b> · ${(ap.times || []).join(", ")} · ${ch ? "posta em " + esc(ch.title) : "só produz"}
+    ${ap.lastError ? `<div>⚠ ${esc(ap.lastError)}</div>` : ap.lastMessage ? `<div>${esc(ap.lastMessage)}</div>` : `<div>Aguardando a primeira verificação (a cada 10 min).</div>`}
+    ${ap.lastRun ? `<div class="muted">Última verificação: ${fmtDate(ap.lastRun)}</div>` : ""}
+  </div>`;
 }
 
 function pageMoldes(editing) {
@@ -284,13 +323,26 @@ function pageMoldes(editing) {
           <div class="sw" style="height:8px;border-radius:6px;background:${gradientCss(st.gradient)};margin-bottom:10px"></div>
           <h3>${esc(m.name)}</h3>
           <p class="muted small">${esc(m.niche || "sem nicho")} · ${m.format === "long" ? `longo ~${m.minutes || 8} min` : `Short ~${m.seconds || 50}s`} · ${esc(st.label)}</p>
-          <div class="row"><button class="sm ghost" data-edit="${m.id}">Editar</button><button class="sm danger" data-delm="${m.id}">Apagar</button></div>
+          ${apStatus(m)}
+          <div class="row"><button class="sm ghost" data-edit="${m.id}">Editar</button>${m.autopilot?.enabled ? `<button class="sm" data-run="${m.id}">Rodar agora</button>` : ""}<button class="sm danger" data-delm="${m.id}">Apagar</button></div>
         </div>`;
       })
       .join("")}</div>` : editing === undefined ? `<div class="empty">Crie seu primeiro molde para começar a produzir.</div>` : ""}
   `;
   $("#newM").onclick = () => pageMoldes({});
   view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => pageMoldes(S.moldes.find((m) => m.id === b.dataset.edit))));
+  view.querySelectorAll("[data-run]").forEach((b) =>
+    (b.onclick = () =>
+      busy(b, async () => {
+        try {
+          const r = await api(`/api/moldes/${b.dataset.run}/autopilot/run`, { body: {} });
+          toast(r.created ? `${r.created} vídeo(s) na fila.` : "Tudo em dia: os próximos horários já têm vídeo.");
+        } finally {
+          S.moldes = await api("/api/moldes");
+          pageMoldes();
+        }
+      }))
+  );
   view.querySelectorAll("[data-delm]").forEach((b) =>
     (b.onclick = () => {
       if (!confirm("Apagar este molde?")) return;
@@ -315,10 +367,32 @@ function pageMoldes(editing) {
   const syncStyle = () => view.querySelectorAll("[data-style]").forEach((el) => el.classList.toggle("sel", el.dataset.style === f.style.value));
   syncStyle();
   view.querySelectorAll("[data-style]").forEach((el) => (el.onclick = () => ((f.style.value = el.dataset.style), syncStyle())));
+  const preview = async () => {
+    const r = await api(`/api/autopilot/preview?times=${encodeURIComponent(f.ap_times.value)}&tz=${encodeURIComponent(f.ap_timezone.value)}`).catch(() => null);
+    const el = $("#apPreview");
+    if (!el || !r) return;
+    el.innerHTML = r.slots.length
+      ? "Próximas postagens: " + r.slots.map((x) => `<b>${new Date(x).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</b>`).join(" · ") + ` <span class="muted">(no horário deste aparelho)</span>`
+      : "Escreva horários no formato 09:00, 18:30.";
+  };
+  f.ap_times.oninput = preview;
+  f.ap_timezone.onchange = preview;
+  preview();
   $("#mfCancel").onclick = () => pageMoldes();
   f.onsubmit = (e) => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(f));
+    const raw = Object.fromEntries(new FormData(f));
+    const body = {};
+    for (const [k, v] of Object.entries(raw)) if (!k.startsWith("ap_")) body[k] = v;
+    body.autopilot = {
+      enabled: f.ap_enabled.checked,
+      channelId: raw.ap_channelId,
+      times: raw.ap_times,
+      timezone: raw.ap_timezone,
+      searchNiche: raw.ap_searchNiche,
+      days: raw.ap_days,
+      maxSubs: raw.ap_maxSubs,
+    };
     busy(e.submitter, async () => {
       if (editing.id) await api(`/api/moldes/${editing.id}`, { method: "PUT", body });
       else await api("/api/moldes", { body });
@@ -407,7 +481,7 @@ function videoCard(v) {
     <div>
       <div class="row" style="justify-content:space-between">
         <span class="small muted">${esc(v.moldeName)} · ${fmtDate(v.createdAt)}</span>
-        <div class="row">${v.demoScript ? `<span class="badge demo">roteiro demo</span>` : ""}${(v.voiceEngines || []).includes("silencio") ? `<span class="badge">sem voz</span>` : ""}${statusBadge(v)}</div>
+        <div class="row">${v.source === "piloto" ? `<span class="badge">🤖 piloto${v.plannedFor ? " · " + fmtDate(v.plannedFor) : ""}</span>` : ""}${v.demoScript ? `<span class="badge demo">roteiro demo</span>` : ""}${(v.voiceEngines || []).includes("silencio") ? `<span class="badge">sem voz</span>` : ""}${statusBadge(v)}</div>
       </div>
       ${v.status !== "pronto" && v.status !== "erro" ? `<div class="progress"><i style="width:${v.progress || 0}%"></i></div><div class="small muted">${esc(v.step)}</div>` : ""}
       ${v.error ? `<p class="small" style="color:var(--danger)">${esc(v.error)}</p>` : ""}

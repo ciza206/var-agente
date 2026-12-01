@@ -9,6 +9,7 @@ import * as auth from "./auth.js";
 import * as ideas from "./ideas.js";
 import * as jobs from "./jobs.js";
 import * as youtube from "./youtube.js";
+import * as autopilot from "./autopilot.js";
 import { hasClaude } from "./script.js";
 import { STYLES } from "./render.js";
 import { EDGE_VOICES } from "./tts.js";
@@ -113,9 +114,25 @@ app.delete("/api/ideas/:id", (req, res) => {
 
 // ---------- Moldes ----------
 const MOLDE_FIELDS = ["name", "niche", "audience", "tone", "language", "format", "seconds", "minutes", "style", "voice", "voiceRate", "elevenVoiceId", "cta", "extra", "descriptionFooter", "channelId"];
-function pickMolde(body) {
+function pickMolde(body, existing = {}) {
   const m = {};
   for (const k of MOLDE_FIELDS) if (body[k] !== undefined) m[k] = body[k];
+  if (body.autopilot && typeof body.autopilot === "object") {
+    const a = body.autopilot;
+    const prev = existing.autopilot || {};
+    m.autopilot = {
+      ...autopilot.DEFAULTS,
+      ...prev,
+      enabled: Boolean(a.enabled),
+      channelId: String(a.channelId || ""),
+      times: autopilot.normalizeTimes(a.times),
+      timezone: String(a.timezone || "America/Sao_Paulo"),
+      searchNiche: String(a.searchNiche || "").slice(0, 120),
+      days: Math.min(365, Math.max(1, +a.days || 30)),
+      maxSubs: Math.max(0, +a.maxSubs || 0),
+    };
+    if (m.autopilot.enabled && !m.autopilot.times.length) m.autopilot.times = ["12:00"];
+  }
   return m;
 }
 app.get("/api/moldes", (req, res) => res.json(store.all("moldes")));
@@ -124,7 +141,28 @@ app.post("/api/moldes", (req, res) => {
   if (!m.name) return res.status(400).json({ error: "Dê um nome ao molde." });
   res.json(store.insert("moldes", { format: "short", style: "dinamico", voice: "pt-BR-AntonioNeural", language: "português do Brasil", ...m }));
 });
-app.put("/api/moldes/:id", (req, res) => res.json(store.update("moldes", req.params.id, pickMolde(req.body || {}))));
+app.put("/api/moldes/:id", (req, res) => {
+  const existing = store.find("moldes", req.params.id);
+  if (!existing) return res.status(404).json({ error: "Molde não encontrado." });
+  res.json(store.update("moldes", req.params.id, pickMolde(req.body || {}, existing)));
+});
+app.post(
+  "/api/moldes/:id/autopilot/run",
+  wrap(async (req, res) => {
+    const m = store.find("moldes", req.params.id);
+    if (!m) return res.status(404).json({ error: "Molde não encontrado." });
+    try {
+      const created = await autopilot.runMolde(m);
+      res.json({ created, molde: store.find("moldes", m.id) });
+    } catch (e) {
+      store.update("moldes", m.id, { autopilot: { ...autopilot.DEFAULTS, ...m.autopilot, lastRun: new Date().toISOString(), lastError: e.message } });
+      throw e;
+    }
+  })
+);
+app.get("/api/autopilot/preview", (req, res) => {
+  res.json({ slots: autopilot.upcomingSlots({ times: String(req.query.times || ""), timezone: String(req.query.tz || "America/Sao_Paulo") }) });
+});
 app.delete("/api/moldes/:id", (req, res) => {
   store.remove("moldes", req.params.id);
   res.json({ ok: true });
@@ -227,4 +265,5 @@ const PORT = +process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Var Agente rodando em http://localhost:${PORT}`);
   jobs.resume();
+  autopilot.start();
 });

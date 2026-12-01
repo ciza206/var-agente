@@ -199,3 +199,15 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-we
   h1 { font-size: 24px; }
   #toast { bottom: 92px; }
 }
+
+/* ---------- Piloto automático ---------- */
+.ap-box { border: 1.5px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); border-radius: 16px; padding: 14px; }
+.ap-status { font-size: 12.5px; line-height: 1.45; padding: 10px 12px; border-radius: 12px; margin-bottom: 10px;
+  background: color-mix(in srgb, var(--ok) 10%, var(--panel-2)); border: 1px solid color-mix(in srgb, var(--ok) 30%, var(--line)); }
+.ap-status.bad { background: color-mix(in srgb, var(--warn) 10%, var(--panel-2)); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.switch { position: relative; width: 52px; height: 30px; margin: 0; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--line); cursor: pointer; transition: background .2s; }
+.switch span::before { content: ""; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::before { transform: translateX(22px); background: var(--accent-ink); }

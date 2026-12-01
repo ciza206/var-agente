@@ -30,7 +30,7 @@ function logTo(id) {
  * Coloca um vídeo na fila.
  * @param {object} p { moldeId, idea, autoUpload?: { channelId, publishAt } }
  */
-export function enqueue({ moldeId, idea, autoUpload }) {
+export function enqueue({ moldeId, idea, autoUpload, plannedFor = null, source = "manual" }) {
   const molde = store.find("moldes", moldeId);
   if (!molde) throw new Error("Molde não encontrado.");
   const v = store.insert("videos", {
@@ -42,6 +42,8 @@ export function enqueue({ moldeId, idea, autoUpload }) {
     step: "Na fila",
     progress: 0,
     autoUpload: autoUpload?.channelId ? autoUpload : null,
+    plannedFor,
+    source,
     log: [],
   });
   queue.push(v.id);
@@ -146,6 +148,8 @@ async function produce(id) {
 }
 
 export async function uploadVideo(id, { channelId, publishAt, privacy }) {
+  // O YouTube só aceita agendamento no futuro: se o horário já passou (ou está muito perto), publica na hora.
+  if (publishAt && new Date(publishAt).getTime() < Date.now() + 15 * 60e3) publishAt = null;
   const v = store.find("videos", id);
   if (!v || v.status !== "pronto") throw new Error("O vídeo ainda não está pronto.");
   const log = logTo(id);

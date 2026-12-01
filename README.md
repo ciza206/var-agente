@@ -7,6 +7,9 @@ Site para gerenciar canais do YouTube no automático. Abre no PC e no celular.
 3. **Produzir**: gera roteiro (Claude), narração, edição com legendas, thumbnail, título, descrição e tags. Produz vários de uma vez.
 4. **Upload**: assiste, ajusta os textos e publica ou agenda no YouTube. Também pode postar sozinho ao terminar.
 5. **Painel**: inscritos, views, horas assistidas e receita de cada canal conectado.
+6. **Piloto automático** (por molde): a cada 10 minutos confere os próximos horários de postagem (até 36h à frente).
+   Para cada horário sem vídeo, busca ideias novas do nicho (nunca repete e ignora as fracas), produz e agenda no canal.
+   Basta ligar no molde, escolher o canal e os horários (ex: `09:00, 15:00, 21:00`).
 
 Estilos de edição: Dinâmico, Keynote, Terminal ASCII, Cartoon 1930, Pixel RPG, Aurora glass, Backrooms e Sticker.
 Formatos: Shorts (1080x1920) e vídeos longos (1920x1080).
@@ -50,6 +53,14 @@ Variáveis de ambiente úteis (opcionais, também dá para preencher pela aba Co
   mostrado na aba Config (termina em `/auth/google/callback`).
   Enquanto o app do Google estiver em modo "Teste", adicione seu e-mail como usuário de teste.
 - **Voz**: por padrão usa as vozes neurais gratuitas do Edge TTS, sem chave.
+
+## Limites do YouTube que valem para qualquer ferramenta
+
+- **Vídeos privados no início:** apps do Google Cloud que ainda não passaram pela auditoria da YouTube API
+  têm todo upload travado como privado. Peça a auditoria (formulário "YouTube API Services - Audit and Quota Extension").
+  Até lá, o vídeo é enviado e você troca para público no YouTube Studio.
+- **Cota diária:** a cota grátis (10.000 unidades/dia) dá para uns 6 uploads por dia somando todos os canais.
+  O mesmo formulário da auditoria serve para pedir mais cota.
 
 ## Boas práticas para não perder a monetização
 
