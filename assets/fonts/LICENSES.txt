@@ -1,0 +1,2 @@
+Inter (Inter-Black.otf): SIL Open Font License 1.1 — https://rsms.me/inter/
+DejaVu (DejaVuSans-Bold, DejaVuSansMono-Bold, DejaVuSerif-Bold): DejaVu Fonts License (Bitstream Vera derivative) — https://dejavu-fonts.github.io/

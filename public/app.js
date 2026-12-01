@@ -1,0 +1,629 @@
+// Var Agente — interface (JavaScript puro, sem build).
+const $ = (s, el = document) => el.querySelector(s);
+const view = $("#view");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + " mi" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + " mil" : String(n ?? 0));
+const fmtDate = (d) => (d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
+
+const S = { status: null, moldes: [], ideas: [], hunt: null, selected: new Map(), channels: [] };
+let pollTimer = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    method: opts.method || (opts.body ? "POST" : "GET"),
+    headers: opts.body ? { "content-type": "application/json" } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/password")) {
+    showLogin();
+    throw new Error("Faça login.");
+  }
+  if (!r.ok) throw new Error(data.error || `Erro ${r.status}`);
+  return data;
+}
+
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "show" + (err ? " err" : "");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => (t.className = ""), 3500);
+}
+
+async function busy(btn, fn) {
+  const old = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = "Aguarde…";
+  try {
+    return await fn();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = old;
+  }
+}
+
+/* ---------------- Tema ---------------- */
+function applyTheme() {
+  let t = null;
+  try { t = localStorage.getItem("va-theme"); } catch {}
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
+function toggleTheme() {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const next = cur === "light" ? "dark" : "light";
+  try { localStorage.setItem("va-theme", next); } catch {}
+  document.documentElement.dataset.theme = next;
+}
+applyTheme();
+
+/* ---------------- Login ---------------- */
+async function boot() {
+  const s = await api("/api/session");
+  if (!s.logged) return showLogin(s.hasPassword);
+  $("#login").classList.add("hide");
+  $("#app").classList.remove("hide");
+  await loadBase();
+  route();
+}
+
+function showLogin(hasPassword = true) {
+  $("#app").classList.add("hide");
+  const box = $("#login");
+  box.classList.remove("hide");
+  box.innerHTML = `
+    <div class="brand"><span class="logo">V</span><span>Var <b>Agente</b></span></div>
+    <p class="muted">Seu agente de canais no automático.</p>
+    <form class="card" id="lf">
+      <h2>${hasPassword ? "Entrar" : "Crie sua senha"}</h2>
+      <p class="muted small">${hasPassword ? "Digite a senha de acesso." : "Primeiro acesso: escolha a senha que protege o seu Var Agente."}</p>
+      <label>Senha</label>
+      <input type="password" name="password" autocomplete="${hasPassword ? "current-password" : "new-password"}" required minlength="${hasPassword ? 1 : 6}" />
+      <div style="height:12px"></div>
+      <button style="width:100%">${hasPassword ? "Entrar" : "Criar senha e entrar"}</button>
+    </form>`;
+  $("#lf").onsubmit = async (e) => {
+    e.preventDefault();
+    const password = e.target.password.value;
+    await busy(e.submitter || $("#lf button"), async () => {
+      await api(hasPassword ? "/api/login" : "/api/setup", { body: { password } });
+      boot();
+    });
+  };
+}
+
+async function loadBase() {
+  [S.status, S.moldes, S.ideas, S.channels] = await Promise.all([api("/api/status"), api("/api/moldes"), api("/api/ideas"), api("/api/channels")]);
+}
+
+/* ---------------- Rotas ---------------- */
+const PAGES = { ideias: pageIdeias, moldes: pageMoldes, produzir: pageProduzir, videos: pageVideos, painel: pagePainel, config: pageConfig };
+function route() {
+  clearInterval(pollTimer);
+  const tab = (location.hash.slice(1).split("?")[0] || "ideias").trim();
+  const page = PAGES[tab] ? tab : "ideias";
+  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === page));
+  window.scrollTo(0, 0);
+  PAGES[page]();
+}
+window.addEventListener("hashchange", route);
+
+function demoNotice() {
+  const s = S.status;
+  const missing = [];
+  if (!s.claude) missing.push("Claude (roteiros)");
+  if (!s.youtubeSearch) missing.push("YouTube Data API (ideias reais)");
+  if (!s.oauth) missing.push("Google OAuth (postar)");
+  if (!missing.length) return "";
+  return `<div class="notice"><b>Modo demonstração.</b> Faltam chaves: ${missing.join(", ")}. Tudo funciona com exemplos até você cadastrar em <a href="#config">Config</a>.</div>`;
+}
+
+/* ---------------- Ideias ---------------- */
+function ideaCard(i, saved) {
+  const key = saved ? `s:${i.id}` : `h:${i.videoId}`;
+  const sel = S.selected.has(key);
+  return `<div class="idea ${sel ? "sel" : ""}">
+    <div class="thumb">${i.thumbnail ? `<img src="${esc(i.thumbnail)}" alt="" loading="lazy">` : "sem imagem"}
+      ${i.outlier ? `<span class="badge hot">${i.outlier}x a média</span>` : ""}
+    </div>
+    <div class="body">
+      <div class="title">${esc(i.title)}</div>
+      <div class="stats">
+        ${i.views ? `<span>👁 ${num(i.views)}</span>` : ""}
+        ${i.subs ? `<span>👥 ${num(i.subs)} inscritos</span>` : ""}
+        ${i.channelTitle ? `<span>${esc(i.channelTitle)}</span>` : ""}
+        ${i.demo ? `<span class="badge demo">DEMO</span>` : ""}
+      </div>
+      ${i.notes ? `<div class="small muted">📝 ${esc(i.notes)}</div>` : ""}
+      <div class="actions">
+        <button class="sm ${sel ? "green" : ""}" data-sel="${esc(key)}">${sel ? "✓ Selecionada" : "Selecionar"}</button>
+        ${saved ? `<button class="sm danger" data-del="${i.id}">Apagar</button>` : `<button class="sm ghost" data-save="${esc(i.videoId)}">Salvar</button>`}
+        ${i.url ? `<a class="btn ghost sm" href="${esc(i.url)}" target="_blank" rel="noopener">Ver</a>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
+function pageIdeias() {
+  const h = S.hunt;
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Radar de ideias</h1><p class="muted">Escolha um nicho e o radar mostra vídeos que passaram muito da média do próprio canal — sinal de tema com demanda.</p></div></div>
+    ${demoNotice()}
+    <form class="card" id="hf">
+      <div class="grid cols-4">
+        <div style="grid-column: span 2"><label>Nicho</label><input name="niche" placeholder="ex: curiosidades sobre o espaço" value="${esc(h?.niche || "")}" required></div>
+        <div><label>Formato</label><select name="format"><option value="short">Shorts</option><option value="long">Vídeos longos</option><option value="any">Todos</option></select></div>
+        <div><label>Publicados nos últimos</label><select name="days"><option>7</option><option selected>30</option><option>90</option><option>365</option></select></div>
+        <div><label>Idioma</label><select name="language"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></div>
+        <div><label>Só canais pequenos (máx. inscritos)</label><input name="maxSubs" type="number" placeholder="ex: 50000 (vazio = todos)"></div>
+        <div style="align-self:end"><button style="width:100%">📡 Buscar no radar</button></div>
+      </div>
+    </form>
+    <div class="row" style="justify-content:space-between;margin:6px 0 12px">
+      <h2 style="margin:0">${h ? `Resultados (${h.items.length})` : "Ideias salvas"}</h2>
+      <div class="row">
+        <button class="ghost sm" id="manual">+ Ideia manual</button>
+        ${S.selected.size ? `<a class="btn sm" href="#produzir">Produzir ${S.selected.size} selecionada(s) →</a>` : ""}
+      </div>
+    </div>
+    <div id="manualBox" class="card hide">
+      <div class="grid cols-2">
+        <div><label>Tema / título de referência</label><input id="mTitle" placeholder="ex: 5 mistérios do fundo do mar"></div>
+        <div><label>Observações (opcional)</label><input id="mNotes" placeholder="ângulo, fatos que quer incluir…"></div>
+      </div>
+      <div style="height:10px"></div><button class="sm" id="mSave">Salvar ideia</button>
+    </div>
+    ${h ? (h.items.length ? `<div class="ideas" id="hunt">${h.items.map((i) => ideaCard(i, false)).join("")}</div>` : `<div class="empty">Nada encontrado. Tente outro nicho ou período.</div>`) : ""}
+    ${h ? `<h2 style="margin:22px 0 12px">Ideias salvas</h2>` : ""}
+    ${S.ideas.length ? `<div class="ideas" id="saved">${S.ideas.map((i) => ideaCard(i, true)).join("")}</div>` : `<div class="empty">Nenhuma ideia salva ainda.</div>`}
+  `;
+  const f = $("#hf");
+  if (h) for (const k of ["format", "days", "language"]) f[k].value = h[k];
+  if (h?.maxSubs) f.maxSubs.value = h.maxSubs;
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(f));
+    busy(e.submitter, async () => {
+      const r = await api("/api/ideas/hunt", { body });
+      S.hunt = { ...body, items: r.items, demo: r.demo };
+      pageIdeias();
+    });
+  };
+  $("#manual").onclick = () => $("#manualBox").classList.toggle("hide");
+  $("#mSave").onclick = (e) =>
+    busy(e.target, async () => {
+      const title = $("#mTitle").value.trim();
+      if (!title) throw new Error("Escreva o tema.");
+      S.ideas.unshift(await api("/api/ideas", { body: { title, notes: $("#mNotes").value.trim() } }));
+      pageIdeias();
+    });
+  view.querySelectorAll("[data-sel]").forEach((b) =>
+    (b.onclick = () => {
+      const key = b.dataset.sel;
+      if (S.selected.has(key)) S.selected.delete(key);
+      else {
+        const [kind, id] = [key[0], key.slice(2)];
+        const item = kind === "s" ? S.ideas.find((x) => x.id === id) : S.hunt.items.find((x) => x.videoId === id);
+        S.selected.set(key, item);
+      }
+      pageIdeias();
+    })
+  );
+  view.querySelectorAll("[data-save]").forEach((b) =>
+    (b.onclick = () =>
+      busy(b, async () => {
+        const item = S.hunt.items.find((x) => x.videoId === b.dataset.save);
+        S.ideas.unshift(await api("/api/ideas", { body: item }));
+        toast("Ideia salva.");
+        pageIdeias();
+      }))
+  );
+  view.querySelectorAll("[data-del]").forEach((b) =>
+    (b.onclick = () =>
+      busy(b, async () => {
+        await api(`/api/ideas/${b.dataset.del}`, { method: "DELETE" });
+        S.ideas = S.ideas.filter((x) => x.id !== b.dataset.del);
+        S.selected.delete(`s:${b.dataset.del}`);
+        pageIdeias();
+      }))
+  );
+}
+
+/* ---------------- Moldes ---------------- */
+function gradientCss(g) {
+  return `linear-gradient(135deg, ${g.map((c) => c.replace("0x", "#")).join(", ")})`;
+}
+
+function moldeForm(m = {}) {
+  const st = S.status;
+  return `<form class="card" id="mf">
+    <h2>${m.id ? "Editar molde" : "Novo molde"}</h2>
+    <p class="muted small">O molde guarda o jeito do canal. Todo vídeo produzido com ele segue esse estilo.</p>
+    <div class="grid cols-3">
+      <div><label>Nome do canal / molde</label><input name="name" required value="${esc(m.name)}" placeholder="ex: Mistérios do Universo"></div>
+      <div><label>Nicho</label><input name="niche" value="${esc(m.niche)}" placeholder="ex: astronomia e espaço"></div>
+      <div><label>Público</label><input name="audience" value="${esc(m.audience)}" placeholder="ex: jovens curiosos 16-30"></div>
+      <div><label>Tom de voz</label><input name="tone" value="${esc(m.tone)}" placeholder="ex: misterioso e empolgante"></div>
+      <div><label>Idioma do vídeo</label><input name="language" value="${esc(m.language || "português do Brasil")}"></div>
+      <div><label>Chamada final (CTA)</label><input name="cta" value="${esc(m.cta)}" placeholder="ex: siga o canal para a parte 2"></div>
+      <div><label>Formato</label><select name="format"><option value="short">Short (vertical)</option><option value="long">Vídeo longo (horizontal)</option></select></div>
+      <div id="durShort"><label>Duração do Short (segundos)</label><input name="seconds" type="number" min="15" max="180" value="${esc(m.seconds || 50)}"></div>
+      <div id="durLong"><label>Duração do vídeo (minutos)</label><input name="minutes" type="number" min="2" max="30" value="${esc(m.minutes || 8)}"></div>
+      <div><label>Voz</label><select name="voice">${st.voices.map((v) => `<option value="${v.id}">${esc(v.label)}</option>`).join("")}<option value="none">Sem voz (só legendas)</option></select></div>
+      <div><label>Velocidade da voz</label><select name="voiceRate"><option value="">Normal</option><option value="+10%">Um pouco rápida</option><option value="+20%">Rápida</option><option value="-10%">Um pouco lenta</option></select></div>
+      <div><label>ID de voz ElevenLabs (opcional)</label><input name="elevenVoiceId" value="${esc(m.elevenVoiceId)}" placeholder="usa ElevenLabs se tiver chave"></div>
+    </div>
+    <div style="height:12px"></div>
+    <label>Estilo de edição</label>
+    <div class="styles" id="styles">${st.styles
+      .map((s) => `<div class="style-opt" data-style="${s.id}"><div class="sw" style="background:${gradientCss(s.gradient)}"></div><b>${esc(s.label)}</b><span>${esc(s.desc)}</span></div>`)
+      .join("")}</div>
+    <input type="hidden" name="style" value="${esc(m.style || "dinamico")}">
+    <div style="height:12px"></div>
+    <div class="grid cols-2">
+      <div><label>Instruções extras para o roteiro</label><textarea name="extra" placeholder="ex: sempre termine com uma pergunta para os comentários">${esc(m.extra)}</textarea></div>
+      <div><label>Rodapé da descrição (links, produtos, redes)</label><textarea name="descriptionFooter" placeholder="ex: 📚 Meu e-book: https://…">${esc(m.descriptionFooter)}</textarea></div>
+    </div>
+    <div style="height:12px"></div>
+    <div class="row"><button>${m.id ? "Salvar alterações" : "Criar molde"}</button><button type="button" class="ghost" id="mfCancel">Cancelar</button></div>
+  </form>`;
+}
+
+function pageMoldes(editing) {
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Moldes de canal</h1><p class="muted">Um molde por canal: nicho, público, tom, voz e estilo visual. Configure uma vez e reutilize sempre.</p></div>
+      <button id="newM">+ Novo molde</button></div>
+    <div id="formBox">${editing !== undefined ? moldeForm(editing) : ""}</div>
+    ${S.moldes.length ? `<div class="grid cols-3">${S.moldes
+      .map((m) => {
+        const st = S.status.styles.find((s) => s.id === m.style) || S.status.styles[0];
+        return `<div class="card">
+          <div class="sw" style="height:8px;border-radius:6px;background:${gradientCss(st.gradient)};margin-bottom:10px"></div>
+          <h3>${esc(m.name)}</h3>
+          <p class="muted small">${esc(m.niche || "sem nicho")} · ${m.format === "long" ? `longo ~${m.minutes || 8} min` : `Short ~${m.seconds || 50}s`} · ${esc(st.label)}</p>
+          <div class="row"><button class="sm ghost" data-edit="${m.id}">Editar</button><button class="sm danger" data-delm="${m.id}">Apagar</button></div>
+        </div>`;
+      })
+      .join("")}</div>` : editing === undefined ? `<div class="empty">Crie seu primeiro molde para começar a produzir.</div>` : ""}
+  `;
+  $("#newM").onclick = () => pageMoldes({});
+  view.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => pageMoldes(S.moldes.find((m) => m.id === b.dataset.edit))));
+  view.querySelectorAll("[data-delm]").forEach((b) =>
+    (b.onclick = () => {
+      if (!confirm("Apagar este molde?")) return;
+      busy(b, async () => {
+        await api(`/api/moldes/${b.dataset.delm}`, { method: "DELETE" });
+        S.moldes = S.moldes.filter((m) => m.id !== b.dataset.delm);
+        pageMoldes();
+      });
+    })
+  );
+  const f = $("#mf");
+  if (!f) return;
+  f.format.value = editing.format || "short";
+  f.voice.value = editing.voice || "pt-BR-AntonioNeural";
+  f.voiceRate.value = editing.voiceRate || "";
+  const syncDur = () => {
+    $("#durShort").classList.toggle("hide", f.format.value === "long");
+    $("#durLong").classList.toggle("hide", f.format.value !== "long");
+  };
+  syncDur();
+  f.format.onchange = syncDur;
+  const syncStyle = () => view.querySelectorAll("[data-style]").forEach((el) => el.classList.toggle("sel", el.dataset.style === f.style.value));
+  syncStyle();
+  view.querySelectorAll("[data-style]").forEach((el) => (el.onclick = () => ((f.style.value = el.dataset.style), syncStyle())));
+  $("#mfCancel").onclick = () => pageMoldes();
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(f));
+    busy(e.submitter, async () => {
+      if (editing.id) await api(`/api/moldes/${editing.id}`, { method: "PUT", body });
+      else await api("/api/moldes", { body });
+      S.moldes = await api("/api/moldes");
+      toast("Molde salvo.");
+      pageMoldes();
+    });
+  };
+}
+
+/* ---------------- Produzir ---------------- */
+function pageProduzir() {
+  const sel = [...S.selected.values()];
+  const channelOpts = S.channels.map((c) => `<option value="${c.id}">${esc(c.title)}</option>`).join("");
+  const tomorrow = new Date(Date.now() + 864e5);
+  tomorrow.setHours(12, 0, 0, 0);
+  const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Linha de produção</h1><p class="muted">Junte ideias + molde e o agente cuida do roteiro, narração, edição, capa e SEO. Dá para produzir vários de uma vez.</p></div></div>
+    ${demoNotice()}
+    ${!S.moldes.length ? `<div class="notice">Você ainda não tem moldes. <a href="#moldes">Crie um molde</a> primeiro.</div>` : ""}
+    <form class="card" id="pf">
+      <div class="grid cols-2">
+        <div><label>Molde</label><select name="moldeId" required>${S.moldes.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></div>
+        <div><label>Tema rápido (opcional, além das selecionadas)</label><input name="quick" placeholder="ex: o planeta onde chove diamante"></div>
+      </div>
+      <div style="height:14px"></div>
+      <h3>Ideias selecionadas (${sel.length})</h3>
+      ${sel.length ? `<ul class="small" style="margin:6px 0 0;padding-left:18px">${sel.map((i) => `<li>${esc(i.title)}</li>`).join("")}</ul>` : `<p class="muted small">Nenhuma. Selecione na aba <a href="#ideias">Ideias</a> ou escreva um tema rápido acima.</p>`}
+      <div style="height:14px"></div>
+      <label class="check"><input type="checkbox" name="auto" ${S.channels.length ? "" : "disabled"}> Postar automaticamente quando ficar pronto ${S.channels.length ? "" : `<span class="muted small">(conecte um canal no <a href="#painel">Painel</a>)</span>`}</label>
+      <div id="autoBox" class="grid cols-4 hide" style="margin-top:10px">
+        <div><label>Canal</label><select name="channelId">${channelOpts}</select></div>
+        <div><label>Primeira publicação</label><input type="datetime-local" name="startAt" value="${local}"></div>
+        <div><label>Intervalo entre vídeos</label><select name="everyHours"><option value="6">6 horas</option><option value="12">12 horas</option><option value="24" selected>1 por dia</option><option value="48">a cada 2 dias</option></select></div>
+        <div><label>Ou publicar</label><select name="mode"><option value="schedule">Agendado (acima)</option><option value="now">Na hora</option></select></div>
+      </div>
+      <div style="height:16px"></div>
+      <button ${S.moldes.length ? "" : "disabled"}>⚡ Produzir</button>
+    </form>
+    <h2 style="margin-top:20px">Fila agora</h2>
+    <div id="queue" class="videos"></div>
+  `;
+  const f = $("#pf");
+  f.auto.onchange = () => $("#autoBox").classList.toggle("hide", !f.auto.checked);
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const ideas = [...sel];
+    if (f.quick.value.trim()) ideas.push({ title: f.quick.value.trim() });
+    if (!ideas.length) return toast("Selecione ideias ou escreva um tema.", true);
+    const autoUpload = f.auto.checked
+      ? { channelId: f.channelId.value, startAt: f.mode.value === "schedule" ? new Date(f.startAt.value).toISOString() : null, everyHours: f.everyHours.value }
+      : null;
+    busy(e.submitter, async () => {
+      const out = await api("/api/produce", { body: { moldeId: f.moldeId.value, ideas, autoUpload } });
+      S.selected.clear();
+      toast(`${out.length} vídeo(s) na fila.`);
+      location.hash = "#videos";
+    });
+  };
+  renderQueue();
+  pollTimer = setInterval(renderQueue, 3000);
+}
+
+async function renderQueue() {
+  const el = $("#queue");
+  if (!el) return;
+  const vids = (await api("/api/videos")).filter((v) => v.status === "na_fila" || v.status === "produzindo");
+  el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">Nada sendo produzido.</div>`;
+}
+
+/* ---------------- Vídeos / Upload ---------------- */
+function statusBadge(v) {
+  if (v.status === "erro") return `<span class="badge err">Erro</span>`;
+  if (v.upload) return `<span class="badge ok">${v.upload.publishAt ? "Agendado " + fmtDate(v.upload.publishAt) : "Publicado"}</span>`;
+  if (v.status === "pronto") return `<span class="badge ok">Pronto</span>`;
+  return `<span class="badge">${esc(v.step || v.status)}</span>`;
+}
+
+function videoCard(v) {
+  const long = v.format === "long";
+  const pv = v.files ? `<video src="${v.files.video}" poster="${v.files.thumb}" controls preload="none" playsinline></video>` : v.status === "erro" ? "falhou" : "produzindo…";
+  const channelOpts = S.channels.map((c) => `<option value="${c.id}">${esc(c.title)}</option>`).join("");
+  return `<div class="video" data-id="${v.id}">
+    <div class="pv ${long ? "long" : ""}">${pv}</div>
+    <div>
+      <div class="row" style="justify-content:space-between">
+        <span class="small muted">${esc(v.moldeName)} · ${fmtDate(v.createdAt)}</span>
+        <div class="row">${v.demoScript ? `<span class="badge demo">roteiro demo</span>` : ""}${(v.voiceEngines || []).includes("silencio") ? `<span class="badge">sem voz</span>` : ""}${statusBadge(v)}</div>
+      </div>
+      ${v.status !== "pronto" && v.status !== "erro" ? `<div class="progress"><i style="width:${v.progress || 0}%"></i></div><div class="small muted">${esc(v.step)}</div>` : ""}
+      ${v.error ? `<p class="small" style="color:var(--danger)">${esc(v.error)}</p>` : ""}
+      ${v.uploadError ? `<p class="small" style="color:var(--danger)">Envio: ${esc(v.uploadError)}</p>` : ""}
+      ${v.status === "pronto" ? `
+        <div style="height:8px"></div>
+        <label>Título</label><input data-f="title" value="${esc(v.title)}">
+        <div style="height:8px"></div>
+        <details><summary>Descrição e tags</summary>
+          <div style="height:6px"></div>
+          <label>Descrição</label><textarea data-f="description">${esc(v.description)}</textarea>
+          <label style="margin-top:8px">Tags (separadas por vírgula)</label><input data-f="tags" value="${esc((v.tags || []).join(", "))}">
+        </details>
+        <div style="height:10px"></div>
+        <div class="row">
+          <button class="sm ghost" data-act="save">Salvar textos</button>
+          <a class="btn sm ghost" href="${v.files?.video}" download="video.mp4">Baixar vídeo</a>
+          <a class="btn sm ghost" href="${v.files?.thumb}" download="thumb.jpg">Baixar thumb</a>
+          ${v.upload ? `<a class="btn sm green" href="${esc(v.upload.url)}" target="_blank" rel="noopener">Abrir no YouTube</a>` : ""}
+        </div>
+        ${!v.upload ? `<div class="card" style="margin:10px 0 0;padding:12px;background:var(--panel-2)">
+          ${S.channels.length ? `<div class="row">
+            <div class="grow"><label>Canal</label><select data-u="channel">${channelOpts}</select></div>
+            <div class="grow"><label>Agendar (vazio = publicar agora)</label><input type="datetime-local" data-u="when"></div>
+            <button class="sm" data-act="upload" style="align-self:end">⬆ Upload</button>
+          </div>` : `<span class="small muted">Para postar direto, conecte um canal no <a href="#painel">Painel</a>.</span>`}
+        </div>` : ""}` : ""}
+      <div class="row" style="margin-top:10px">
+        ${v.status === "erro" ? `<button class="sm" data-act="retry">Tentar de novo</button>` : ""}
+        <button class="sm danger" data-act="delete">Apagar</button>
+      </div>
+      <details style="margin-top:8px"><summary>Ideia e registro</summary>
+        <p class="small" style="margin-top:6px">💡 ${esc(v.idea?.title)} ${v.idea?.url ? `· <a href="${esc(v.idea.url)}" target="_blank" rel="noopener">referência</a>` : ""}</p>
+        <div class="log">${esc((v.log || []).join("\n"))}</div>
+      </details>
+    </div>
+  </div>`;
+}
+
+async function pageVideos() {
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Estúdio de upload</h1><p class="muted">Assista, ajuste título, descrição e tags, e publique ou agende direto no canal.</p></div>
+      <a class="btn" href="#produzir">+ Produzir mais</a></div>
+    <div id="vlist" class="videos"><div class="empty">Carregando…</div></div>`;
+  await renderVideos(true);
+  pollTimer = setInterval(() => renderVideos(false), 4000);
+}
+
+let lastVideosSig = "";
+async function renderVideos(force) {
+  const el = $("#vlist");
+  if (!el) return;
+  const vids = await api("/api/videos");
+  const sig = JSON.stringify(vids.map((v) => [v.id, v.status, v.progress, v.step, !!v.upload, v.uploadError]));
+  // Não re-desenha se nada mudou (para não apagar o que o usuário está digitando).
+  if (!force && sig === lastVideosSig) return;
+  if (!force && el.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
+  lastVideosSig = sig;
+  el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">Nenhum vídeo ainda. Vá em <a href="#produzir">Produzir</a>.</div>`;
+  el.querySelectorAll("[data-act]").forEach((b) => {
+    const card = b.closest("[data-id]");
+    const id = card.dataset.id;
+    b.onclick = () =>
+      busy(b, async () => {
+        const act = b.dataset.act;
+        if (act === "save") {
+          const body = {};
+          card.querySelectorAll("[data-f]").forEach((i) => (body[i.dataset.f] = i.value));
+          await api(`/api/videos/${id}`, { method: "PATCH", body });
+          toast("Textos salvos.");
+        } else if (act === "upload") {
+          const body = {};
+          card.querySelectorAll("[data-f]").forEach((i) => (body[i.dataset.f] = i.value));
+          await api(`/api/videos/${id}`, { method: "PATCH", body });
+          const when = $("[data-u=when]", card).value;
+          await api(`/api/videos/${id}/upload`, { body: { channelId: $("[data-u=channel]", card).value, publishAt: when ? new Date(when).toISOString() : null } });
+          toast(when ? "Agendado no YouTube!" : "Publicado no YouTube!");
+        } else if (act === "retry") {
+          await api(`/api/videos/${id}/retry`, { body: {} });
+        } else if (act === "delete") {
+          if (!confirm("Apagar este vídeo?")) return;
+          await api(`/api/videos/${id}`, { method: "DELETE" });
+        }
+        renderVideos(true);
+      });
+  });
+}
+
+/* ---------------- Painel ---------------- */
+function sparkline(values) {
+  if (!values.length) return "";
+  const max = Math.max(...values, 1);
+  const w = 300, h = 48;
+  const pts = values.map((v, i) => `${((i / Math.max(1, values.length - 1)) * w).toFixed(1)},${(h - 4 - (v / max) * (h - 8)).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent-2)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+async function pagePainel() {
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Visão geral</h1><p class="muted">Desempenho dos canais conectados nos últimos 28 dias e o andamento da produção.</p></div>
+      ${S.status.oauth ? `<a class="btn" href="/auth/google">+ Conectar canal</a>` : `<a class="btn ghost" href="#config">Configurar Google para conectar canais</a>`}</div>
+    <div id="dash"><div class="empty">Carregando…</div></div>`;
+  try {
+    const d = await api("/api/dashboard");
+    S.channels = await api("/api/channels");
+    const p = d.production;
+    const tot = d.channels.reduce((a, c) => ({ subs: a.subs + (c.subscribers || 0), views: a.views + (c.last28?.views || 0), rev: a.rev + (c.last28?.revenue || 0) }), { subs: 0, views: 0, rev: 0 });
+    $("#dash").innerHTML = `
+      <div class="grid cols-4" style="margin-bottom:14px">
+        <div class="kpi"><div class="v">${num(tot.subs)}</div><div class="l">inscritos (todos os canais)</div></div>
+        <div class="kpi"><div class="v">${num(tot.views)}</div><div class="l">views em 28 dias</div></div>
+        <div class="kpi"><div class="v">${tot.rev ? "US$ " + tot.rev.toFixed(2) : "—"}</div><div class="l">receita estimada 28 dias</div></div>
+        <div class="kpi"><div class="v">${p.prontos}<span class="muted" style="font-size:15px"> / ${p.total}</span></div><div class="l">vídeos prontos · ${p.naFila} na fila · ${p.enviados} enviados</div></div>
+      </div>
+      ${d.channels.length ? d.channels
+        .map((c) => `<div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div class="channel">${c.thumbnail ? `<img src="${esc(c.thumbnail)}" alt="">` : ""}<div><h3 style="margin:0">${esc(c.title)}</h3>
+              <span class="small muted">${num(c.subscribers)} inscritos · ${num(c.views)} views totais · ${num(c.videos)} vídeos</span></div></div>
+            <button class="sm danger" data-delc="${c.id}">Desconectar</button>
+          </div>
+          ${c.error ? `<p class="small" style="color:var(--danger);margin-top:8px">${esc(c.error)}</p>` : ""}
+          ${c.last28 ? `<div class="grid cols-4" style="margin-top:12px">
+            <div><div class="small muted">Views 28d</div><b>${num(c.last28.views)}</b></div>
+            <div><div class="small muted">Novos inscritos</div><b>${num(c.last28.subs)}</b></div>
+            <div><div class="small muted">Horas assistidas</div><b>${num(Math.round(c.last28.minutes / 60))}</b></div>
+            <div><div class="small muted">Receita</div><b>${c.last28.revenue != null ? "US$ " + c.last28.revenue : "não monetizado"}</b></div>
+          </div>${sparkline(c.daily.map((x) => x.views))}` : c.analyticsError ? `<p class="small muted" style="margin-top:8px">Analytics indisponível: ${esc(c.analyticsError)}</p>` : ""}
+        </div>`)
+        .join("") : `<div class="empty">Nenhum canal conectado. ${S.status.oauth ? "Clique em “Conectar canal” e entre com a conta Google do canal." : "Cadastre o Google OAuth em Config para conectar."}</div>`}
+    `;
+    view.querySelectorAll("[data-delc]").forEach((b) =>
+      (b.onclick = () => {
+        if (!confirm("Desconectar este canal do Var Agente?")) return;
+        busy(b, async () => {
+          await api(`/api/channels/${b.dataset.delc}`, { method: "DELETE" });
+          S.channels = await api("/api/channels");
+          pagePainel();
+        });
+      })
+    );
+  } catch (e) {
+    $("#dash").innerHTML = `<div class="notice">${esc(e.message)}</div>`;
+  }
+}
+
+/* ---------------- Config ---------------- */
+const KEY_HELP = {
+  ANTHROPIC_API_KEY: `Crie em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> → API Keys.`,
+  YOUTUBE_API_KEY: `No <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud</a>, ative a "YouTube Data API v3" e crie uma "Chave de API" em Credenciais.`,
+  GOOGLE_CLIENT_ID: `No Google Cloud → Credenciais → Criar "ID do cliente OAuth" do tipo "Aplicativo da Web". Ative também a "YouTube Analytics API".`,
+  GOOGLE_CLIENT_SECRET: `Vem junto com o Client ID.`,
+  PEXELS_API_KEY: `Grátis em <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a>. Sem ela, os fundos são gradientes animados.`,
+  ELEVENLABS_API_KEY: `Opcional. Sem ela, a voz é a do Edge TTS (grátis). Coloque o ID da voz no molde.`,
+  PUBLIC_URL: `O endereço onde o site está publicado. Usado no login do Google.`,
+};
+
+function pageConfig() {
+  const st = S.status;
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Configurações</h1><p class="muted">As chaves ficam guardadas só no seu servidor. O site nunca mostra o valor de volta.</p></div></div>
+    <form class="card" id="cf">
+      <h2>Chaves de API</h2>
+      <div class="grid" style="margin-top:10px">
+        ${st.keys
+          .map((k) => `<div>
+            <label>${esc(k.label)} ${k.filled ? `<span class="badge ok">configurada</span>` : `<span class="badge">vazia</span>`} ${k.fromEnv ? `<span class="badge">definida no servidor</span>` : ""}</label>
+            <input name="${k.key}" ${k.key === "PUBLIC_URL" ? `value="${esc(k.value || "")}" placeholder="https://..."` : `type="password" placeholder="${k.filled ? "•••••••• (deixe vazio para manter)" : "cole aqui"}"`} ${k.fromEnv ? "disabled" : ""} autocomplete="off">
+            <div class="small muted" style="margin-top:4px">${KEY_HELP[k.key] || ""}</div>
+            ${k.filled && !k.fromEnv && k.key !== "PUBLIC_URL" ? `<label class="check small" style="margin-top:4px"><input type="checkbox" data-clear="${k.key}"> apagar esta chave</label>` : ""}
+          </div>`)
+          .join("")}
+      </div>
+      <div class="notice small" style="margin-top:14px">No Google Cloud, em "URIs de redirecionamento autorizados", coloque exatamente:<br><b class="mono">${esc(st.redirectUri)}</b></div>
+      <button>Salvar chaves</button>
+    </form>
+    <form class="card" id="pw">
+      <h2>Trocar senha</h2>
+      <div class="grid cols-2" style="margin-top:10px">
+        <div><label>Senha atual</label><input type="password" name="current" autocomplete="current-password" required></div>
+        <div><label>Nova senha</label><input type="password" name="next" autocomplete="new-password" minlength="6" required></div>
+      </div>
+      <div style="height:12px"></div>
+      <div class="row"><button>Trocar senha</button><button type="button" class="ghost" id="logout">Sair</button></div>
+    </form>
+    <div class="card"><h2>Aparência</h2><p class="muted small">Alterna entre tema escuro e claro neste aparelho.</p><button class="ghost" id="themeBtn">🌓 Trocar tema</button></div>`;
+  $("#themeBtn").onclick = toggleTheme;
+  $("#cf").onsubmit = (e) => {
+    e.preventDefault();
+    const body = {};
+    for (const k of st.keys) {
+      if (k.fromEnv) continue;
+      const v = e.target[k.key].value.trim();
+      if (v || k.key === "PUBLIC_URL") body[k.key] = v;
+    }
+    view.querySelectorAll("[data-clear]:checked").forEach((c) => (body[c.dataset.clear] = ""));
+    busy(e.submitter, async () => {
+      await api("/api/config", { body });
+      S.status = await api("/api/status");
+      toast("Chaves salvas.");
+      pageConfig();
+    });
+  };
+  $("#pw").onsubmit = (e) => {
+    e.preventDefault();
+    busy(e.submitter, async () => {
+      await api("/api/password", { body: { current: e.target.current.value, next: e.target.next.value } });
+      toast("Senha trocada.");
+      e.target.reset();
+    });
+  };
+  $("#logout").onclick = async () => {
+    await api("/api/logout", { body: {} });
+    location.hash = "";
+    boot();
+  };
+}
+
+boot().catch((e) => toast(e.message, true));

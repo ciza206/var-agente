@@ -1,0 +1,230 @@
+// Var Agente — servidor web. Abra no navegador do PC ou do celular.
+import express from "express";
+import fs from "node:fs";
+import path from "node:path";
+import * as config from "./config.js";
+import { ROOT } from "./config.js";
+import * as store from "./store.js";
+import * as auth from "./auth.js";
+import * as ideas from "./ideas.js";
+import * as jobs from "./jobs.js";
+import * as youtube from "./youtube.js";
+import { hasClaude } from "./script.js";
+import { STYLES } from "./render.js";
+import { EDGE_VOICES } from "./tts.js";
+
+const app = express();
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "1mb" }));
+app.use(express.static(path.join(ROOT, "public")));
+
+const wrap = (fn) => (req, res) =>
+  Promise.resolve(fn(req, res)).catch((e) => {
+    console.error(e);
+    const msg = e?.response?.data?.error?.message || e.message || "Erro inesperado";
+    res.status(e.status && e.status < 600 ? e.status : 500).json({ error: msg });
+  });
+
+// ---------- Login ----------
+app.get("/api/session", (req, res) => res.json({ logged: auth.isLogged(req), hasPassword: auth.hasPassword() }));
+
+app.post("/api/setup", (req, res) => {
+  if (auth.hasPassword()) return res.status(400).json({ error: "A senha já foi criada." });
+  const { password } = req.body || {};
+  if (!password || password.length < 6) return res.status(400).json({ error: "Use pelo menos 6 caracteres." });
+  auth.setPassword(password);
+  auth.login(res, req.secure);
+  res.json({ ok: true });
+});
+
+const attempts = new Map();
+app.post("/api/login", (req, res) => {
+  const ip = req.ip;
+  const a = attempts.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - a.t > 15 * 60e3) Object.assign(a, { n: 0, t: Date.now() });
+  if (a.n >= 10) return res.status(429).json({ error: "Muitas tentativas. Espere 15 minutos." });
+  if (!auth.checkPassword(String(req.body?.password || ""))) {
+    a.n++;
+    attempts.set(ip, a);
+    return res.status(401).json({ error: "Senha incorreta." });
+  }
+  attempts.delete(ip);
+  auth.login(res, req.secure);
+  res.json({ ok: true });
+});
+
+app.post("/api/logout", (req, res) => {
+  auth.logout(res);
+  res.json({ ok: true });
+});
+
+// Tudo abaixo exige login.
+app.use(["/api", "/media", "/auth"], auth.requireLogin);
+
+// ---------- Status e configurações ----------
+app.get("/api/status", (req, res) => {
+  res.json({
+    keys: config.publicStatus(),
+    claude: hasClaude(),
+    youtubeSearch: Boolean(config.get("YOUTUBE_API_KEY")),
+    oauth: youtube.hasOAuth(),
+    redirectUri: youtube.redirectUri(req),
+    styles: Object.entries(STYLES).map(([id, s]) => ({ id, label: s.label, desc: s.desc, gradient: s.gradient })),
+    voices: EDGE_VOICES,
+  });
+});
+
+app.post("/api/config", (req, res) => {
+  const allowed = new Set(config.KEY_FIELDS.map((f) => f.key));
+  const values = {};
+  for (const [k, v] of Object.entries(req.body || {})) if (allowed.has(k)) values[k] = typeof v === "string" ? v.trim() : "";
+  config.set(values);
+  res.json({ ok: true });
+});
+
+app.post("/api/password", (req, res) => {
+  const { current, next } = req.body || {};
+  if (!auth.checkPassword(String(current || ""))) return res.status(401).json({ error: "Senha atual incorreta." });
+  if (!next || next.length < 6) return res.status(400).json({ error: "Use pelo menos 6 caracteres." });
+  auth.setPassword(next);
+  auth.login(res, req.secure);
+  res.json({ ok: true });
+});
+
+// ---------- Ideias ----------
+app.post(
+  "/api/ideas/hunt",
+  wrap(async (req, res) => {
+    const { niche, days, format, language, maxSubs } = req.body || {};
+    if (!niche?.trim()) return res.status(400).json({ error: "Escreva um nicho." });
+    res.json(await ideas.hunt({ niche, days: +days || 30, format, language, maxSubs: +maxSubs || 0 }));
+  })
+);
+app.get("/api/ideas", (req, res) => res.json(store.all("ideas")));
+app.post("/api/ideas", (req, res) => {
+  const i = req.body || {};
+  if (!i.title) return res.status(400).json({ error: "Ideia sem título." });
+  res.json(store.insert("ideas", { title: i.title, description: i.description || "", url: i.url || "", notes: i.notes || "", views: i.views || 0, outlier: i.outlier || 0, channelTitle: i.channelTitle || "", thumbnail: i.thumbnail || "" }));
+});
+app.delete("/api/ideas/:id", (req, res) => {
+  store.remove("ideas", req.params.id);
+  res.json({ ok: true });
+});
+
+// ---------- Moldes ----------
+const MOLDE_FIELDS = ["name", "niche", "audience", "tone", "language", "format", "seconds", "minutes", "style", "voice", "voiceRate", "elevenVoiceId", "cta", "extra", "descriptionFooter", "channelId"];
+function pickMolde(body) {
+  const m = {};
+  for (const k of MOLDE_FIELDS) if (body[k] !== undefined) m[k] = body[k];
+  return m;
+}
+app.get("/api/moldes", (req, res) => res.json(store.all("moldes")));
+app.post("/api/moldes", (req, res) => {
+  const m = pickMolde(req.body || {});
+  if (!m.name) return res.status(400).json({ error: "Dê um nome ao molde." });
+  res.json(store.insert("moldes", { format: "short", style: "dinamico", voice: "pt-BR-AntonioNeural", language: "português do Brasil", ...m }));
+});
+app.put("/api/moldes/:id", (req, res) => res.json(store.update("moldes", req.params.id, pickMolde(req.body || {}))));
+app.delete("/api/moldes/:id", (req, res) => {
+  store.remove("moldes", req.params.id);
+  res.json({ ok: true });
+});
+
+// ---------- Vídeos ----------
+const publicVideo = (v) => ({ ...v, files: fs.existsSync(path.join(jobs.videoDir(v.id), "video.mp4")) ? { video: `/media/${v.id}/video.mp4`, thumb: `/media/${v.id}/thumb.jpg` } : null });
+app.get("/api/videos", (req, res) => res.json(store.all("videos").map(publicVideo)));
+app.get("/api/videos/:id", (req, res) => {
+  const v = store.find("videos", req.params.id);
+  v ? res.json(publicVideo(v)) : res.status(404).json({ error: "Não encontrado" });
+});
+app.post(
+  "/api/produce",
+  wrap(async (req, res) => {
+    const { moldeId, ideas: list, autoUpload } = req.body || {};
+    if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: "Escolha pelo menos uma ideia." });
+    // Agendamento em massa: um vídeo a cada N horas a partir da data inicial.
+    const out = list.map((idea, i) => {
+      let au = null;
+      if (autoUpload?.channelId) {
+        au = { channelId: autoUpload.channelId, privacy: autoUpload.privacy || "public" };
+        if (autoUpload.startAt) au.publishAt = new Date(new Date(autoUpload.startAt).getTime() + i * (+autoUpload.everyHours || 24) * 3600e3).toISOString();
+      }
+      return jobs.enqueue({ moldeId, idea, autoUpload: au });
+    });
+    res.json(out);
+  })
+);
+app.patch("/api/videos/:id", (req, res) => {
+  const { title, description, tags } = req.body || {};
+  const patch = {};
+  if (title !== undefined) patch.title = String(title).slice(0, 100);
+  if (description !== undefined) patch.description = String(description).slice(0, 4900);
+  if (tags !== undefined) patch.tags = Array.isArray(tags) ? tags : String(tags).split(",").map((t) => t.trim()).filter(Boolean);
+  res.json(store.update("videos", req.params.id, patch));
+});
+app.post(
+  "/api/videos/:id/upload",
+  wrap(async (req, res) => {
+    const { channelId, publishAt, privacy } = req.body || {};
+    if (!channelId) return res.status(400).json({ error: "Escolha o canal." });
+    res.json(await jobs.uploadVideo(req.params.id, { channelId, publishAt: publishAt || null, privacy }));
+  })
+);
+app.post("/api/videos/:id/retry", (req, res) => {
+  const v = store.find("videos", req.params.id);
+  if (!v) return res.status(404).json({ error: "Não encontrado" });
+  jobs.removeVideo(v.id);
+  res.json(jobs.enqueue({ moldeId: v.moldeId, idea: v.idea, autoUpload: v.autoUpload }));
+});
+app.delete("/api/videos/:id", (req, res) => {
+  jobs.removeVideo(req.params.id);
+  res.json({ ok: true });
+});
+app.get("/media/:id/:file", (req, res) => {
+  if (!/^(video\.mp4|thumb\.jpg)$/.test(req.params.file) || !/^[\w-]+$/.test(req.params.id)) return res.sendStatus(404);
+  const f = path.join(jobs.videoDir(req.params.id), req.params.file);
+  fs.existsSync(f) ? res.sendFile(f) : res.sendStatus(404);
+});
+
+// ---------- Canais e painel ----------
+app.get("/api/channels", (req, res) => res.json(store.all("channels").map(({ tokens, ...c }) => c)));
+app.delete("/api/channels/:id", (req, res) => {
+  store.remove("channels", req.params.id);
+  res.json({ ok: true });
+});
+app.get("/auth/google", (req, res) => {
+  if (!youtube.hasOAuth()) return res.redirect("/#config");
+  res.redirect(youtube.authUrl(req));
+});
+app.get(
+  "/auth/google/callback",
+  wrap(async (req, res) => {
+    if (req.query.error) return res.redirect("/#painel?erro=" + encodeURIComponent(req.query.error));
+    await youtube.handleCallback(req);
+    res.redirect("/#painel");
+  })
+);
+app.get(
+  "/api/dashboard",
+  wrap(async (req, res) => {
+    const channels = store.all("channels");
+    const stats = await Promise.all(channels.map((c) => youtube.channelStats(c).catch((e) => ({ id: c.id, title: c.title, thumbnail: c.thumbnail, error: e.message }))));
+    const videos = store.all("videos");
+    res.json({
+      channels: stats,
+      production: {
+        total: videos.length,
+        prontos: videos.filter((v) => v.status === "pronto").length,
+        naFila: videos.filter((v) => v.status === "na_fila" || v.status === "produzindo").length,
+        enviados: videos.filter((v) => v.upload).length,
+        erros: videos.filter((v) => v.status === "erro").length,
+      },
+    });
+  })
+);
+
+const PORT = +process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Var Agente rodando em http://localhost:${PORT}`);
+  jobs.resume();
+});
