@@ -565,3 +565,24 @@ body.touring #helpBtn { opacity: 0; pointer-events: none; }
 .opt:has(input:checked) { border-color: var(--gold); background: rgba(214,183,122,.06); }
 .opt input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--gold); flex: none; }
 .opt small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.channel-pick { padding: 12px 14px; border-radius: 16px; border: 1px solid var(--hair); background: rgba(214,183,122,.05); margin: 4px 0 14px; }
+.mch { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 2px 0 6px; color: var(--muted); }
+.mch img { width: 22px; height: 22px; border-radius: 50%; }
+.mch b { color: var(--text); font-weight: 600; }
+
+/* Upload em abas */
+.vbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.vtabs { display: flex; gap: 4px; padding: 5px; border-radius: 999px; background: rgba(255,255,255,.04); border: 1px solid var(--hair); overflow-x: auto; max-width: 100%; }
+.vtab { background: transparent !important; color: var(--muted) !important; box-shadow: none !important; min-height: 38px; padding: 6px 14px; font-size: 13.5px; white-space: nowrap; }
+.vtab span { font-size: 12px; opacity: .7; margin-left: 2px; }
+.vtab.on { background: var(--text) !important; color: var(--accent-ink) !important; }
+.quota { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--hair); background: rgba(255,255,255,.03); font-size: 13px; white-space: nowrap; }
+.quota b { font-family: var(--serif); font-size: 18px; font-weight: 400; }
+.qdots { display: inline-flex; gap: 4px; }
+.qdots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.14); }
+.qdots i.on { background: var(--gold); box-shadow: 0 0 6px rgba(214,183,122,.6); }
+.sched { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 16px; border: 1px solid var(--hair); background: rgba(214,183,122,.05); font-size: 13.5px; }
+.sched > span { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 100%; color: var(--muted); }
+.sched > span b { color: var(--text); }
+.sched input { flex: 1 1 180px; width: auto; }
+@media (max-width: 860px) { .vbar { flex-direction: column; align-items: stretch; } .quota { justify-content: center; } }

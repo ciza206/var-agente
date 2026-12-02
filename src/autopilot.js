@@ -83,7 +83,8 @@ export async function runMolde(molde) {
   }
   if (!hasClaude()) throw new Error("Cadastre a chave do Claude em Config. Sem ela o piloto não escreve roteiros.");
   if (!config.get("YOUTUBE_API_KEY")) throw new Error("Cadastre a chave da YouTube Data API em Config para o piloto buscar ideias.");
-  if (ap.channelId && !store.find("channels", ap.channelId)) throw new Error("O canal escolhido para este molde foi desconectado.");
+  const channelId = molde.channelId || ap.channelId || "";
+  if (channelId && !store.find("channels", channelId)) throw new Error("O canal deste molde foi desconectado. Conecte de novo no Painel.");
 
   // Temas já usados por este molde (por vídeo de referência e por título), para não repetir.
   const usedRefs = new Set(videos.map((v) => v.idea?.url).filter(Boolean));
@@ -104,7 +105,7 @@ export async function runMolde(molde) {
       idea,
       plannedFor: slot,
       source: "piloto",
-      autoUpload: ap.channelId ? { channelId: ap.channelId, publishAt: slot, privacy: "public" } : null,
+      autoUpload: channelId ? { channelId, publishAt: slot, privacy: "public" } : null,
     });
     created++;
   }
@@ -121,6 +122,8 @@ export async function tick() {
   if (running) return;
   running = true;
   try {
+    // primeiro, envia o que ficou esperando o limite diário zerar
+    await jobs.retryPendingUploads().catch(() => {});
     for (const m of store.all("moldes")) {
       if (!m.autopilot?.enabled) continue;
       try {

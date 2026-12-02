@@ -436,7 +436,13 @@ function moldeForm(m = {}) {
   const ap = m.autopilot || {};
   return `<form class="card" id="mf">
     <h2>${m.id ? "Editar molde" : "Novo molde"}</h2>
-    <p class="muted small">O molde guarda o jeito do canal. Todo vídeo produzido com ele segue esse estilo.</p>
+    <p class="muted small">O molde guarda o jeito do canal. Todo vídeo produzido com ele segue esse estilo e vai para o canal abaixo.</p>
+    <div class="channel-pick">
+      <label>Este molde posta no canal</label>
+      ${S.channels.length
+        ? `<select name="channelId"><option value="">Nenhum (só produzir, eu posto)</option>${S.channels.map((c) => `<option value="${c.id}" ${c.id === (m.channelId || ap.channelId) ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select>`
+        : `<input type="hidden" name="channelId" value=""><div class="small muted">Nenhum canal conectado ainda. <a href="#painel">Conecte no Painel</a> e volte aqui.</div>`}
+    </div>
     <div class="grid cols-3">
       <div><label>Nome do canal / molde</label><input name="name" required value="${esc(m.name)}" placeholder="ex: Mistérios do Universo"></div>
       <div><label>Nicho</label><input name="niche" value="${esc(m.niche)}" placeholder="ex: astronomia e espaço"></div>
@@ -470,7 +476,7 @@ function moldeForm(m = {}) {
         <label class="switch"><input type="checkbox" name="ap_enabled" ${ap.enabled ? "checked" : ""}><span></span></label>
       </div>
       <div class="grid cols-3" style="margin-top:12px">
-        <div><label>Postar no canal</label><select name="ap_channelId"><option value="">Só produzir (eu posto)</option>${S.channels.map((c) => `<option value="${c.id}" ${c.id === ap.channelId ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></div>
+
         <div><label>Horários de postagem</label><input name="ap_times" value="${esc((ap.times || ["12:00", "18:00"]).join(", "))}" placeholder="ex: 09:00, 15:00, 21:00"></div>
         <div><label>Fuso horário</label><select name="ap_timezone">${TIMEZONES.map(([v, l]) => `<option value="${v}" ${v === (ap.timezone || "America/Sao_Paulo") ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div><label>Termo de busca das ideias (vazio = nicho)</label><input name="ap_searchNiche" value="${esc(ap.searchNiche)}" placeholder="ex: mistérios não resolvidos"></div>
@@ -492,7 +498,7 @@ function moldeForm(m = {}) {
 function apStatus(m) {
   const ap = m.autopilot;
   if (!ap?.enabled) return `<p class="small muted" style="display:flex;gap:6px;align-items:center">${ic("bot")} Piloto desligado</p>`;
-  const ch = S.channels.find((c) => c.id === ap.channelId);
+  const ch = S.channels.find((c) => c.id === (m.channelId || ap.channelId));
   return `<div class="ap-status ${ap.lastError ? "bad" : ""}">
     <b>Piloto ligado</b> · ${(ap.times || []).join(", ")} · ${ch ? "posta em " + esc(ch.title) : "só produz"}
     ${ap.lastError ? `<div>${esc(ap.lastError)}</div>` : ap.lastMessage ? `<div>${esc(ap.lastMessage)}</div>` : `<div>Aguardando a primeira verificação (a cada 10 min).</div>`}
@@ -511,6 +517,7 @@ function pageMoldes(editing) {
         return `<div class="card">
           <div class="sw" style="height:8px;border-radius:6px;background:${st.bg};margin-bottom:10px"></div>
           <h3>${esc(m.name)}</h3>
+          ${(() => { const c = S.channels.find((x) => x.id === (m.channelId || m.autopilot?.channelId)); return c ? `<div class="mch">${c.thumbnail ? `<img src="${esc(c.thumbnail)}" alt="">` : ""}<span>Posta em <b>${esc(c.title)}</b></span></div>` : `<div class="mch muted">Sem canal ligado</div>`; })()}
           <p class="muted small">${esc(m.niche || "sem nicho")} · ${m.format === "long" ? `longo ~${m.minutes || 8} min` : `Short ~${m.seconds || 50}s`} · ${esc(st.label)}${st.ai ? " · animado" : ""}</p>
           ${apStatus(m)}
           <div class="row"><button class="sm ghost" data-edit="${m.id}">Editar</button>${m.autopilot?.enabled ? `<button class="sm" data-run="${m.id}">Rodar agora</button>` : ""}<button class="sm danger" data-delm="${m.id}">Apagar</button></div>
@@ -575,7 +582,7 @@ function pageMoldes(editing) {
     for (const [k, v] of Object.entries(raw)) if (!k.startsWith("ap_")) body[k] = v;
     body.autopilot = {
       enabled: f.ap_enabled.checked,
-      channelId: raw.ap_channelId,
+      channelId: raw.channelId,
       times: raw.ap_times,
       timezone: raw.ap_timezone,
       searchNiche: raw.ap_searchNiche,
@@ -627,6 +634,13 @@ function pageProduzir() {
   `;
   const f = $("#pf");
   f.auto.onchange = () => $("#autoBox").classList.toggle("hide", !f.auto.checked);
+  const syncChannel = () => {
+    const m = S.moldes.find((x) => x.id === f.moldeId.value);
+    const cid = m?.channelId || m?.autopilot?.channelId;
+    if (cid && f.channelId) f.channelId.value = cid;
+  };
+  f.moldeId.onchange = syncChannel;
+  syncChannel();
   f.onsubmit = (e) => {
     e.preventDefault();
     const ideas = [...sel];
@@ -662,10 +676,25 @@ function statusBadge(v) {
   return `<span class="badge">${v.status === "na_fila" ? "Na fila" : "Produzindo"}</span>`;
 }
 
+/* Data/hora editável no cartão: agendados (muda no YouTube) e fila (antes de enviar). */
+function scheduleRow(v) {
+  const chName = (id) => S.channels.find((c) => c.id === id)?.title || "canal";
+  if (v.upload?.publishAt && new Date(v.upload.publishAt) > new Date())
+    return `<div class="sched"><span>${ic("clock")} Agendado no canal <b>${esc(chName(v.upload.channelId))}</b></span>
+      <input type="datetime-local" data-when value="${toLocalInput(v.upload.publishAt)}"><button class="sm ghost" data-act="sched">Mudar data</button></div>`;
+  const plan = v.uploadPending || v.autoUpload;
+  if (!v.upload && plan?.channelId)
+    return `<div class="sched"><span>${ic("upload")} ${v.uploadPending ? "Esperando o limite do dia zerar ·" : "Vai sozinho para"} <b>${esc(chName(plan.channelId))}</b></span>
+      <input type="datetime-local" data-when value="${toLocalInput(plan.publishAt)}" title="Vazio = publicar assim que enviar"><button class="sm ghost" data-act="sched">Salvar data</button>
+      <button class="sm ghost" data-act="unqueue">Tirar da fila</button></div>`;
+  return "";
+}
+
 function videoCard(v) {
   const long = v.format === "long";
   const pv = v.files ? `<video src="${v.files.video}" poster="${v.files.thumb}" controls preload="none" playsinline></video>` : v.status === "erro" ? "falhou" : "produzindo…";
-  const channelOpts = S.channels.map((c) => `<option value="${c.id}">${esc(c.title)}</option>`).join("");
+  const moldeCh = S.moldes.find((m) => m.id === v.moldeId)?.channelId;
+  const channelOpts = S.channels.map((c) => `<option value="${c.id}" ${c.id === moldeCh ? "selected" : ""}>${esc(c.title)}</option>`).join("");
   return `<div class="video" data-id="${v.id}">
     <div class="pv ${long ? "long" : ""}">${pv}</div>
     <div>
@@ -714,7 +743,8 @@ function videoCard(v) {
           <a class="btn sm ghost" href="${v.files?.thumb}" download="thumb.jpg">${ic("download")} Capa</a>
           ${v.upload ? `<a class="btn sm green" href="${esc(v.upload.url)}" target="_blank" rel="noopener">Abrir no YouTube</a>` : ""}
         </div>
-        ${!v.upload ? `<div class="upload-box">
+        ${scheduleRow(v)}
+        ${!v.upload && !v.autoUpload && !v.uploadPending ? `<div class="upload-box">
           ${S.channels.length ? `<div class="row">
             <div class="grow"><label>Canal</label><select data-u="channel">${channelOpts}</select></div>
             <div class="grow"><label>Agendar (vazio = publicar agora)</label><input type="datetime-local" data-u="when"></div>
@@ -733,11 +763,36 @@ function videoCard(v) {
   </div>`;
 }
 
+const VTABS = [
+  ["producao", "Produção", (v) => v.status !== "pronto"],
+  ["fila", "Fila de upload", (v) => v.status === "pronto" && !v.upload],
+  ["agendados", "Agendados", (v) => v.upload?.publishAt && new Date(v.upload.publishAt) > new Date()],
+  ["publicados", "Publicados", (v) => v.upload && !(v.upload.publishAt && new Date(v.upload.publishAt) > new Date())],
+];
+const toLocalInput = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+};
+function quotaPill(q) {
+  if (!q) return "";
+  const dots = Array.from({ length: Math.min(q.limit, 12) }, (_, i) => `<i class="${i < q.used ? "on" : ""}"></i>`).join("");
+  const reset = new Date(q.resetAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return `<div class="quota" title="Limite diário de envios do YouTube, somando todos os canais"><span class="qdots">${dots}</span><b>${q.used}/${q.limit}</b><span class="muted">hoje · zera às ${reset}</span></div>`;
+}
+
 async function pageVideos() {
+  S.vtab = S.vtab || "producao";
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1>Estúdio de <em>upload</em></h1><p class="muted">Assista, ajuste título, descrição e tags, e publique ou agende direto no canal.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1>Vídeos e <em>upload</em></h1><p class="muted">Acompanhe a produção, a fila de envio e o que já está agendado. O que tem postagem automática sobe sozinho.</p></div>
       <a class="btn" href="#produzir">${ic("plus")} Produzir mais</a></div>
+    <div class="vbar"><div class="vtabs" id="vtabs">${VTABS.map(([k, label]) => `<button class="vtab ${S.vtab === k ? "on" : ""}" data-vtab="${k}">${label} <span>0</span></button>`).join("")}</div><div id="quota"></div></div>
     <div id="vlist" class="videos"><div class="empty">Carregando…</div></div>`;
+  view.querySelectorAll("[data-vtab]").forEach((b) => (b.onclick = () => {
+    S.vtab = b.dataset.vtab;
+    view.querySelectorAll("[data-vtab]").forEach((x) => x.classList.toggle("on", x === b));
+    renderVideos(true);
+  }));
   await renderVideos(true);
   pollTimer = setInterval(() => renderVideos(false), 4000);
 }
@@ -746,13 +801,23 @@ let lastVideosSig = "";
 async function renderVideos(force) {
   const el = $("#vlist");
   if (!el) return;
-  const vids = await api("/api/videos");
-  const sig = JSON.stringify(vids.map((v) => [v.id, v.status, v.progress, v.step, !!v.upload, v.uploadError]));
+  const [all, q] = await Promise.all([api("/api/videos"), api("/api/quota").catch(() => null)]);
+  if ($("#quota")) $("#quota").innerHTML = quotaPill(q);
+  const tab = VTABS.find((t) => t[0] === S.vtab) || VTABS[0];
+  view.querySelectorAll("[data-vtab]").forEach((b) => (b.querySelector("span").textContent = all.filter(VTABS.find((t) => t[0] === b.dataset.vtab)[2]).length));
+  const vids = all.filter(tab[2]);
+  const sig = S.vtab + JSON.stringify(vids.map((v) => [v.id, v.status, v.progress, v.step, !!v.upload, v.uploadError, v.upload?.publishAt, v.autoUpload?.publishAt, !!v.uploadPending]));
   // Não re-desenha se nada mudou (para não apagar o que o usuário está digitando).
   if (!force && sig === lastVideosSig) return;
   if (!force && el.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
   lastVideosSig = sig;
-  el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">Nenhum vídeo ainda. Vá em <a href="#produzir">Produzir</a>.</div>`;
+  const EMPTY = {
+    producao: `Nada sendo produzido agora. Vá em <a href="#produzir">Produzir</a> ou ligue o piloto automático no molde.`,
+    fila: "Nenhum vídeo esperando envio.",
+    agendados: "Nenhum vídeo agendado no YouTube.",
+    publicados: "Nenhum vídeo publicado ainda.",
+  };
+  el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">${EMPTY[S.vtab]}</div>`;
   if (force) fx.list(el.children);
   animateBars(el, vids);
   // Enviar a imagem da capa
@@ -795,6 +860,20 @@ async function renderVideos(force) {
           }
           return;
         }
+        if (act === "sched") {
+          const w = card.querySelector("[data-when]").value;
+          if (!w) throw new Error("Escolha a data e a hora.");
+          await api(`/api/videos/${id}/schedule`, { body: { publishAt: new Date(w).toISOString() } });
+          toast("Data atualizada.");
+          renderVideos(true);
+          return;
+        }
+        if (act === "unqueue") {
+          await api(`/api/videos/${id}/unqueue`, { body: {} });
+          toast("Tirado da fila. Você pode enviar na mão quando quiser.");
+          renderVideos(true);
+          return;
+        }
         if (act === "aithumb") {
           const text = card.querySelector("[data-capa-text]").value;
           const overlay = card.querySelector("[data-capa-overlay]").checked ? "1" : "0";
@@ -822,8 +901,9 @@ async function renderVideos(force) {
           card.querySelectorAll("[data-f]").forEach((i) => (body[i.dataset.f] = i.value));
           await api(`/api/videos/${id}`, { method: "PATCH", body });
           const when = $("[data-u=when]", card).value;
-          await api(`/api/videos/${id}/upload`, { body: { channelId: $("[data-u=channel]", card).value, publishAt: when ? new Date(when).toISOString() : null } });
-          toast(when ? "Agendado no YouTube!" : "Publicado no YouTube!", false, "upload");
+          const r = await api(`/api/videos/${id}/upload`, { body: { channelId: $("[data-u=channel]", card).value, publishAt: when ? new Date(when).toISOString() : null } });
+          if (r.queued) toast(r.message);
+          else toast(when ? "Agendado no YouTube!" : "Publicado no YouTube!", false, "upload");
         } else if (act === "retry") {
           await api(`/api/videos/${id}/retry`, { body: {} });
         } else if (act === "delete") {

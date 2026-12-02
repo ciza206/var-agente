@@ -179,7 +179,12 @@ async function produce(id) {
   log("Vídeo pronto.");
 
   if (v.autoUpload?.channelId) {
-    await uploadVideo(id, v.autoUpload);
+    try {
+      await uploadVideo(id, store.find("videos", id).autoUpload);
+    } catch (e) {
+      if (!(e instanceof QuotaError)) throw e;
+      log(e.message);
+    }
   }
 }
 
@@ -222,11 +227,41 @@ async function produceAnimated({ id, molde, script, dir, log, engines }) {
   return fs.existsSync(path.join(dir, "quadro_capa.jpg")) ? "quadro_capa.jpg" : null;
 }
 
+/* ---------- Limite diário de envios do YouTube ----------
+   A cota grátis da API do YouTube zera à meia-noite do horário do Pacífico e dá para uns 6 uploads por dia,
+   somando todos os canais. Contamos aqui para não estourar e deixar o resto na fila para o dia seguinte. */
+const PT = "America/Los_Angeles";
+const ptDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: PT, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+
+export function quota() {
+  const limit = Math.max(1, +config.get("UPLOAD_DAILY_LIMIT") || 6);
+  const today = ptDay();
+  const used = store.all("videos").filter((v) => v.upload?.at && ptDay(new Date(v.upload.at)) === today).length
+    + (store.all("quota").find((q) => q.id === today)?.extra || 0);
+  // próximo reset: a próxima meia-noite no horário do Pacífico
+  let t = Date.now();
+  while (ptDay(new Date(t)) === today) t += 15 * 60e3;
+  const reset = new Date(t - (t % (15 * 60e3)));
+  return { used, limit, left: Math.max(0, limit - used), resetAt: reset.toISOString() };
+}
+
+/** Marca a cota do dia como esgotada (quando o próprio YouTube avisa que acabou). */
+function exhaustQuota() {
+  const q = quota();
+  if (q.left > 0) store.upsert("quota", (x) => x.id === ptDay(), { id: ptDay(), extra: q.left + ((store.all("quota").find((x) => x.id === ptDay())?.extra) || 0) });
+}
+
+export class QuotaError extends Error {}
+
 export async function uploadVideo(id, { channelId, publishAt, privacy }) {
   // O YouTube só aceita agendamento no futuro: se o horário já passou (ou está muito perto), publica na hora.
   if (publishAt && new Date(publishAt).getTime() < Date.now() + 15 * 60e3) publishAt = null;
   const v = store.find("videos", id);
   if (!v || v.status !== "pronto") throw new Error("O vídeo ainda não está pronto.");
+  if (quota().left <= 0) {
+    patch(id, { uploadPending: { channelId, publishAt, privacy }, step: "Na fila de envio (limite do dia)" });
+    throw new QuotaError("O limite de envios de hoje acabou. O vídeo fica na fila e sobe sozinho depois que o limite zerar.");
+  }
   const log = logTo(id);
   patch(id, { step: "Enviando ao YouTube" });
   log(publishAt ? `Enviando e agendando para ${new Date(publishAt).toLocaleString("pt-BR")}…` : "Enviando ao YouTube…");
@@ -240,15 +275,52 @@ export async function uploadVideo(id, { channelId, publishAt, privacy }) {
       publishAt,
       privacy,
     });
-    patch(id, { step: publishAt ? "Agendado" : "Publicado", upload: { ...r, channelId, at: new Date().toISOString() } });
+    patch(id, { step: publishAt ? "Agendado" : "Publicado", upload: { ...r, channelId, at: new Date().toISOString() }, uploadPending: null, uploadError: null });
     log(`Enviado: ${r.url}`);
     if (r.thumbError) log("Thumbnail não enviada (o canal precisa estar verificado no YouTube).");
     return r;
   } catch (e) {
-    patch(id, { step: "Pronto (envio falhou)", uploadError: e.message });
-    log("Falha no envio: " + e.message);
+    const msg = e?.response?.data?.error?.message || e.message;
+    if (/quota|exceeded|uploadLimitExceeded/i.test(msg)) {
+      // o YouTube disse que a cota acabou: guarda para tentar depois
+      exhaustQuota();
+      patch(id, { uploadPending: { channelId, publishAt, privacy }, step: "Na fila de envio (limite do dia)" });
+      log("O YouTube avisou que o limite do dia acabou. Vai subir sozinho depois que zerar.");
+      throw new QuotaError("O limite de envios de hoje acabou.");
+    }
+    patch(id, { step: "Pronto (envio falhou)", uploadError: msg });
+    log("Falha no envio: " + msg);
     throw e;
   }
+}
+
+/** Tenta enviar os vídeos que ficaram na fila por causa do limite diário (chamado a cada 10 min). */
+export async function retryPendingUploads() {
+  const pend = store.all("videos").filter((v) => v.status === "pronto" && !v.upload && v.uploadPending).reverse();
+  for (const v of pend) {
+    if (quota().left <= 0) return;
+    try {
+      await uploadVideo(v.id, v.uploadPending);
+    } catch (e) {
+      if (e instanceof QuotaError) return;
+    }
+  }
+}
+
+/** Muda a data de um vídeo: já agendado no YouTube (muda lá) ou ainda na fila. */
+export async function reschedule(id, publishAt) {
+  const v = store.find("videos", id);
+  if (!v) throw new Error("Vídeo não encontrado.");
+  if (v.upload?.youtubeVideoId) {
+    if (!publishAt || new Date(publishAt).getTime() < Date.now() + 15 * 60e3) throw new Error("Escolha uma data pelo menos 15 minutos no futuro.");
+    await youtube.reschedule({ channelId: v.upload.channelId, youtubeVideoId: v.upload.youtubeVideoId, publishAt });
+    return store.update("videos", id, { upload: { ...v.upload, publishAt }, step: "Agendado" });
+  }
+  const patchData = {};
+  if (v.autoUpload) patchData.autoUpload = { ...v.autoUpload, publishAt };
+  if (v.uploadPending) patchData.uploadPending = { ...v.uploadPending, publishAt };
+  if (!v.autoUpload && !v.uploadPending) throw new Error("Este vídeo ainda não tem canal de destino.");
+  return store.update("videos", id, patchData);
 }
 
 export function removeVideo(id) {

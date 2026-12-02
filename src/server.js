@@ -187,7 +187,7 @@ function pickMolde(body, existing = {}) {
       ...autopilot.DEFAULTS,
       ...prev,
       enabled: Boolean(a.enabled),
-      channelId: String(a.channelId || ""),
+      channelId: String(body.channelId ?? a.channelId ?? ""),
       times: autopilot.normalizeTimes(a.times),
       timezone: String(a.timezone || "America/Sao_Paulo"),
       searchNiche: String(a.searchNiche || "").slice(0, 120),
@@ -268,7 +268,12 @@ app.post(
   wrap(async (req, res) => {
     const { channelId, publishAt, privacy } = req.body || {};
     if (!channelId) return res.status(400).json({ error: "Escolha o canal." });
-    res.json(await jobs.uploadVideo(req.params.id, { channelId, publishAt: publishAt || null, privacy }));
+    try {
+      res.json(await jobs.uploadVideo(req.params.id, { channelId, publishAt: publishAt || null, privacy }));
+    } catch (e) {
+      if (e instanceof jobs.QuotaError) return res.json({ queued: true, message: e.message });
+      throw e;
+    }
   })
 );
 // Capa: recebe uma imagem (ex.: feita no Gemini/Flow) ou reaplica o texto na capa enviada antes.
@@ -331,6 +336,21 @@ app.post(
     res.json(store.update("videos", v.id, patch));
   })
 );
+
+app.get("/api/quota", (req, res) => res.json(jobs.quota()));
+app.post(
+  "/api/videos/:id/schedule",
+  wrap(async (req, res) => {
+    const when = req.body?.publishAt ? new Date(req.body.publishAt) : null;
+    if (!when || isNaN(when)) return res.status(400).json({ error: "Escolha a data e a hora." });
+    res.json(await jobs.reschedule(req.params.id, when.toISOString()));
+  })
+);
+app.post("/api/videos/:id/unqueue", (req, res) => {
+  const v = store.find("videos", req.params.id);
+  if (!v) return res.status(404).json({ error: "Vídeo não encontrado." });
+  res.json(store.update("videos", v.id, { autoUpload: null, uploadPending: null, step: "Pronto" }));
+});
 
 app.post("/api/videos/:id/retry", (req, res) => {
   const v = store.find("videos", req.params.id);

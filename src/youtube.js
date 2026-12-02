@@ -113,6 +113,21 @@ export async function setThumbnail({ channelId, youtubeVideoId, thumbPath }) {
   await yt.thumbnails.set({ videoId: youtubeVideoId, media: { mimeType: "image/jpeg", body: fs.createReadStream(thumbPath) } });
 }
 
+/** Muda a data de publicação de um vídeo agendado. */
+export async function reschedule({ channelId, youtubeVideoId, publishAt }) {
+  const channel = store.find("channels", channelId);
+  if (!channel) throw new Error("Canal não encontrado.");
+  const yt = google.youtube({ version: "v3", auth: clientFor(channel) });
+  const cur = await yt.videos.list({ part: ["status"], id: [youtubeVideoId] });
+  const st = cur.data.items?.[0]?.status;
+  if (!st) throw new Error("O vídeo não foi encontrado no YouTube.");
+  if (st.privacyStatus === "public") throw new Error("Esse vídeo já foi publicado.");
+  await yt.videos.update({
+    part: ["status"],
+    requestBody: { id: youtubeVideoId, status: { privacyStatus: "private", publishAt: new Date(publishAt).toISOString(), selfDeclaredMadeForKids: st.selfDeclaredMadeForKids ?? false } },
+  });
+}
+
 function ymd(d) {
   return d.toISOString().slice(0, 10);
 }
