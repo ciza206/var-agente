@@ -78,7 +78,7 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 
 /* ---------- Ilha dinâmica ---------- */
 .island {
-  position: fixed; top: 10px; left: 0; right: 0; margin: 0 auto; width: fit-content; z-index: 60;
+  position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 0; right: 0; margin: 0 auto; width: fit-content; z-index: 60;
   display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px 0 8px; min-width: 170px;
   background: #000; color: #fff; border-radius: 999px; cursor: pointer; border: 0;
   font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums;
@@ -97,7 +97,7 @@ button.island { min-height: 38px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .island-panel {
-  position: fixed; top: 56px; left: 0; right: 0; margin: 0 auto; transform-origin: top center;
+  position: fixed; top: calc(56px + env(safe-area-inset-top, 0px)); left: 0; right: 0; margin: 0 auto; transform-origin: top center;
   width: min(460px, calc(100% - 24px)); z-index: 59; border-radius: var(--r-xl); padding: 16px;
   background: var(--glass-strong); opacity: 0; pointer-events: none; visibility: hidden;
 }
@@ -236,7 +236,7 @@ details[open] summary::before { transform: rotate(90deg); }
 .login .brand { justify-content: center; margin-bottom: 10px; }
 
 /* ---------- Avisos ---------- */
-#toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 58px; background: rgba(0,0,0,.85); color: #fff; font-weight: 600; padding: 11px 18px; border-radius: 999px; z-index: 70; max-width: calc(100% - 32px); display: none; box-shadow: 0 10px 30px rgba(0,0,0,.4); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+#toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: calc(58px + env(safe-area-inset-top, 0px)); background: rgba(0,0,0,.85); color: #fff; font-weight: 600; padding: 11px 18px; border-radius: 999px; z-index: 70; max-width: calc(100% - 32px); display: none; box-shadow: 0 10px 30px rgba(0,0,0,.4); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 #toast.show { display: block; }
 #toast.err { background: rgba(160, 20, 40, .9); }
 
@@ -263,7 +263,7 @@ details[open] summary::before { transform: rotate(90deg); }
 
 /* ---------- Celular: dock flutuante embaixo ---------- */
 @media (max-width: 860px) {
-  header.top { position: static; width: auto; padding: 60px 16px 0; }
+  header.top { position: static; width: auto; padding: calc(60px + env(safe-area-inset-top, 0px)) 16px 0; }
   .side-foot { display: none; }
   .brand { display: none; }
   nav.tabs {
@@ -280,9 +280,13 @@ details[open] summary::before { transform: rotate(90deg); }
   .video .pv.long { grid-column: 1 / -1; }
   .video .vtitle { font-size: 16px; }
   h1 { font-size: 28px; }
+  .kpi .v { font-size: 24px; }
   .lock-time { font-size: 76px; }
   .card { padding: 16px; }
 }
 
 /* Textos longos sem espaço (links, endereços) quebram a linha em vez de alargar a página no celular. */
 .card, .notice, .mono, .log, .small { overflow-wrap: anywhere; }
+/* Campos (principalmente data/hora no celular) nunca passam da largura do cartão. */
+input, select, textarea { min-width: 0; max-width: 100%; }
+.row > .grow, .grid > *, .video > * { min-width: 0; }
