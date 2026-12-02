@@ -7,7 +7,13 @@ Site para gerenciar canais do YouTube no automático. Abre no PC e no celular.
 3. **Produzir**: gera roteiro (Claude), narração, edição com legendas, thumbnail, título, descrição e tags. Produz vários de uma vez.
 4. **Upload**: assiste, ajusta os textos e publica ou agenda no YouTube. Também pode postar sozinho ao terminar.
 5. **Painel**: inscritos, views, horas assistidas e receita de cada canal conectado.
-6. **Piloto automático** (por molde): a cada 10 minutos confere os próximos horários de postagem (até 36h à frente).
+6. **Estilos animados pelo Claude**: 14 estilos prontos (Dinâmico, Documentário Noir, Colagem, Pixel RPG, Cartoon 1930,
+   Terminal, Aurora Glass, Livro pop-up, Keynote, Backrooms, Neon Synthwave, Quadro a quadro, 3D Isométrico, Sticker).
+   Para cada vídeo, o Claude programa uma animação (HTML/CSS/SVG/Canvas) no estilo escolhido; o servidor grava quadro a quadro
+   com o Chromium e junta com a narração. Se a animação falhar, o vídeo sai no modo clássico.
+   **Aprender estilo:** cole o link de um vídeo de referência (YouTube, TikTok, Instagram…) ou envie o arquivo; o sistema tira
+   16 quadros e o Claude escreve um guia de estilo novo. Respeite os direitos de quem fez o vídeo: use como referência de estilo, não copie.
+7. **Piloto automático** (por molde): a cada 10 minutos confere os próximos horários de postagem (até 36h à frente).
    Para cada horário sem vídeo, busca ideias novas do nicho (nunca repete e ignora as fracas), produz e agenda no canal.
    Basta ligar no molde, escolher o canal e os horários (ex: `09:00, 15:00, 21:00`).
 
@@ -29,7 +35,7 @@ Para abrir no celular na mesma rede Wi‑Fi, use o IP do computador, por exemplo
 ## Publicar na internet (abrir de qualquer lugar)
 
 Qualquer serviço que rode Node.js ou Docker com disco persistente serve (Railway, Render, Fly.io, uma VPS…).
-Há um `Dockerfile` pronto. Guarde a pasta `/data` num volume persistente: ali ficam vídeos, moldes, canais e chaves.
+Há um `Dockerfile` pronto (já instala Chromium, yt-dlp e fontes). Guarde a pasta `/data` num volume persistente: ali ficam vídeos, moldes, canais e chaves.
 
 Variáveis de ambiente úteis (opcionais, também dá para preencher pela aba Config):
 

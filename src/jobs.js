@@ -5,7 +5,12 @@ import { VIDEOS_DIR } from "./config.js";
 import * as store from "./store.js";
 import { writeScript } from "./script.js";
 import { speak } from "./tts.js";
-import { renderScene, concatScenes, renderThumbnail } from "./render.js";
+import { renderScene, concatScenes, renderThumbnail, dims } from "./render.js";
+import { ffmpeg } from "./ffmpeg.js";
+import { hasClaude } from "./script.js";
+import { createAnimation, buildCaptions } from "./animator.js";
+import { renderAnimation } from "./motion.js";
+import * as styles from "./styles.js";
 import * as youtube from "./youtube.js";
 
 const queue = [];
@@ -101,31 +106,45 @@ async function produce(id) {
   });
   log(`Roteiro pronto: ${script.scenes.length} cenas${script.demo ? " (modo demonstração)" : ""}.`);
 
-  const files = [];
   const credits = new Set();
   const engines = new Set();
-  const n = script.scenes.length;
-  for (let i = 0; i < n; i++) {
-    const scene = script.scenes[i];
-    patch(id, { step: `Cena ${i + 1} de ${n}: voz`, progress: 15 + Math.round((i / n) * 70) });
-    const audio = await speak({ text: scene.narration, index: i, dir, molde, log });
-    engines.add(audio.engine);
-    patch(id, { step: `Cena ${i + 1} de ${n}: edição` });
-    const r = await renderScene({ dir, index: i, scene, audio: audio.file, seconds: audio.seconds, styleKey: molde.style, format: molde.format, log });
-    if (r.credit) credits.add(r.credit);
-    files.push(r.file);
+  let thumbBg = null;
+  const animated = String(molde.style || "").startsWith("ai:");
+  let done = false;
+  if (animated) {
+    try {
+      thumbBg = await produceAnimated({ id, molde, script, dir, log, engines });
+      done = true;
+    } catch (e) {
+      log(`Motor animado falhou (${e.message}). Fazendo no modo clássico para não ficar sem vídeo.`);
+      for (const f of fs.readdirSync(dir)) if (/^(voz_|el_|narracao)/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+    }
+  }
+  if (!done) {
+    const files = [];
+    const styleKey = animated ? "dinamico" : molde.style;
+    const n = script.scenes.length;
+    for (let i = 0; i < n; i++) {
+      const scene = script.scenes[i];
+      patch(id, { step: `Cena ${i + 1} de ${n}: voz`, progress: 15 + Math.round((i / n) * 70) });
+      const audio = await speak({ text: scene.narration, index: i, dir, molde, log });
+      engines.add(audio.engine);
+      patch(id, { step: `Cena ${i + 1} de ${n}: edição` });
+      const r = await renderScene({ dir, index: i, scene, audio: audio.file, seconds: audio.seconds, styleKey, format: molde.format, log });
+      if (r.credit) credits.add(r.credit);
+      files.push(r.file);
+    }
+    patch(id, { step: "Juntando cenas", progress: 88 });
+    await concatScenes(dir, files);
+    thumbBg = fs.existsSync(path.join(dir, "fundo_0.jpg")) ? "fundo_0.jpg" : null;
   }
 
-  patch(id, { step: "Juntando cenas", progress: 88 });
-  await concatScenes(dir, files);
-
   patch(id, { step: "Criando thumbnail", progress: 94 });
-  const firstBg = fs.existsSync(path.join(dir, "fundo_0.jpg")) ? "fundo_0.jpg" : null;
-  await renderThumbnail({ dir, text: script.thumbnail_text || script.title, styleKey: molde.style, bgImage: firstBg });
+  await renderThumbnail({ dir, text: script.thumbnail_text || script.title, styleKey: animated ? "dinamico" : molde.style, bgImage: thumbBg });
 
   // Limpa arquivos intermediários.
   for (const f of fs.readdirSync(dir)) {
-    if (/^(cena_|voz_|el_|lista\.txt|thumb\.ass)/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+    if (/^(cena_|voz_|el_|lista\.txt|thumb\.ass|narracao|quadro_capa)/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
   }
 
   let description = script.description || "";
@@ -145,6 +164,45 @@ async function produce(id) {
   if (v.autoUpload?.channelId) {
     await uploadVideo(id, v.autoUpload);
   }
+}
+
+/** Motor "Animado pelo Claude": voz de todas as cenas, animação escrita pelo Claude e gravação quadro a quadro. */
+async function produceAnimated({ id, molde, script, dir, log, engines }) {
+  const style = styles.get(String(molde.style).slice(3));
+  if (!style || style.status !== "pronto") throw new Error("o estilo escolhido não existe mais ou ainda está sendo aprendido");
+  if (!hasClaude()) throw new Error("falta a chave do Claude");
+  const { W, H } = dims(molde.format);
+
+  // 1) narração de todas as cenas, com os tempos de cada uma
+  const scenes = [];
+  const wavs = [];
+  let t = 0.3; // respiro no começo
+  const n = script.scenes.length;
+  for (let i = 0; i < n; i++) {
+    patch(id, { step: `Narração ${i + 1} de ${n}`, progress: 15 + Math.round((i / n) * 20) });
+    const a = await speak({ text: script.scenes[i].narration, index: i, dir, molde, log });
+    engines.add(a.engine);
+    wavs.push(a.file);
+    scenes.push({ start: +t.toFixed(2), end: +(t + a.seconds).toFixed(2), narration: script.scenes[i].narration, visual: script.scenes[i].visual });
+    t += a.seconds;
+  }
+  const duration = t + 0.7;
+  fs.writeFileSync(path.join(dir, "narracao.txt"), wavs.map((f) => `file '${f}'`).join("\n"));
+  await ffmpeg(["-y", "-f", "concat", "-safe", "0", "-i", "narracao.txt", "-af", `adelay=300:all=1,apad=whole_dur=${duration.toFixed(2)}`, "-ar", "44100", "-ac", "1", "narracao.wav"], { cwd: dir });
+
+  // 2) o Claude escreve a animação no estilo
+  patch(id, { step: "Claude criando a animação", progress: 38 });
+  const html = await createAnimation({ style, molde, title: script.title, scenes, captions: buildCaptions(scenes), duration, W, H, log });
+  fs.writeFileSync(path.join(dir, "animacao.html"), html);
+
+  // 3) grava quadro a quadro e junta com a narração
+  patch(id, { step: "Gravando a animação", progress: 55 });
+  await renderAnimation({
+    html, dir, W, H, duration, audio: "narracao.wav", thumbAt: duration * 0.3,
+    onProgress: (p) => patch(id, { step: `Gravando a animação ${Math.round(p * 100)}%`, progress: 55 + Math.round(p * 35) }),
+  });
+  log(`Animação gravada (${duration.toFixed(0)} s, estilo ${style.name}).`);
+  return fs.existsSync(path.join(dir, "quadro_capa.jpg")) ? "quadro_capa.jpg" : null;
 }
 
 export async function uploadVideo(id, { channelId, publishAt, privacy }) {

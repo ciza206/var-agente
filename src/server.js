@@ -10,6 +10,9 @@ import * as ideas from "./ideas.js";
 import * as jobs from "./jobs.js";
 import * as youtube from "./youtube.js";
 import * as autopilot from "./autopilot.js";
+import * as styles from "./styles.js";
+import * as learnStyle from "./learn.js";
+import os from "node:os";
 import { hasClaude } from "./script.js";
 import { STYLES } from "./render.js";
 import { EDGE_VOICES } from "./tts.js";
@@ -116,6 +119,50 @@ app.post("/api/ideas", (req, res) => {
 app.delete("/api/ideas/:id", (req, res) => {
   store.remove("ideas", req.params.id);
   res.json({ ok: true });
+});
+
+// ---------- Estilos (motor animado) ----------
+app.get("/api/estilos", (req, res) => res.json(styles.list().map((e) => ({ ...e, previews: (e.previews || []).map((f) => `/media/estilos/${e.id}/${f}`) }))));
+app.post(
+  "/api/estilos/learn",
+  wrap(async (req, res) => {
+    const url = String(req.body?.url || "").trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) return res.status(400).json({ error: "Cole o link completo do vídeo (começando com https://)." });
+    res.json(learnStyle.learn({ url, hint: String(req.body?.hint || "").slice(0, 300) }));
+  })
+);
+// Envio do arquivo de vídeo (até 400 MB), em binário.
+app.post(
+  "/api/estilos/upload",
+  express.raw({ type: () => true, limit: "400mb" }),
+  wrap(async (req, res) => {
+    if (!req.body?.length) return res.status(400).json({ error: "Arquivo vazio." });
+    const ext = (String(req.query.ext || "mp4").replace(/[^a-z0-9]/gi, "") || "mp4").slice(0, 5);
+    const tmp = path.join(os.tmpdir(), `va-ref-${Date.now()}.${ext}`);
+    fs.writeFileSync(tmp, req.body);
+    res.json(learnStyle.learn({ filePath: tmp, hint: String(req.query.hint || "").slice(0, 300) }));
+  })
+);
+app.patch("/api/estilos/:id", (req, res) => {
+  const e = styles.get(req.params.id);
+  if (!e) return res.status(404).json({ error: "Estilo não encontrado." });
+  const patch = {};
+  if (typeof req.body?.name === "string") patch.name = req.body.name.slice(0, 40);
+  if (typeof req.body?.guide === "string" && !e.builtin) patch.guide = req.body.guide.slice(0, 6000);
+  res.json(store.update("estilos", e.id, patch));
+});
+app.delete("/api/estilos/:id", (req, res) => {
+  const e = styles.get(req.params.id);
+  if (!e) return res.status(404).json({ error: "Estilo não encontrado." });
+  if (e.builtin) return res.status(400).json({ error: "Os estilos prontos não podem ser apagados." });
+  fs.rmSync(path.join(learnStyle.STYLES_DIR, e.id), { recursive: true, force: true });
+  store.remove("estilos", e.id);
+  res.json({ ok: true });
+});
+app.get("/media/estilos/:id/:file", (req, res) => {
+  if (!/^[\w-]+$/.test(req.params.id) || !/^f\d{2}\.jpg$/.test(req.params.file)) return res.sendStatus(404);
+  const f = path.join(learnStyle.STYLES_DIR, req.params.id, req.params.file);
+  fs.existsSync(f) ? res.sendFile(f) : res.sendStatus(404);
 });
 
 // ---------- Moldes ----------
@@ -270,6 +317,7 @@ app.get(
 const PORT = +process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Var Agente rodando em http://localhost:${PORT}`);
+  styles.seed();
   jobs.resume();
   autopilot.start();
 });

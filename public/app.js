@@ -250,11 +250,11 @@ function unlock(splash) {
 }
 
 async function loadBase() {
-  [S.status, S.moldes, S.ideas, S.channels] = await Promise.all([api("/api/status"), api("/api/moldes"), api("/api/ideas"), api("/api/channels")]);
+  [S.status, S.moldes, S.ideas, S.channels, S.estilos] = await Promise.all([api("/api/status"), api("/api/moldes"), api("/api/ideas"), api("/api/channels"), api("/api/estilos")]);
 }
 
 /* ---------------- Rotas ---------------- */
-const PAGES = { ideias: pageIdeias, moldes: pageMoldes, produzir: pageProduzir, videos: pageVideos, painel: pagePainel, config: pageConfig };
+const PAGES = { ideias: pageIdeias, moldes: pageMoldes, estilos: pageEstilos, produzir: pageProduzir, videos: pageVideos, painel: pagePainel, config: pageConfig };
 function route() {
   clearInterval(pollTimer);
   const tab = (location.hash.slice(1).split("?")[0] || "ideias").trim();
@@ -408,6 +408,26 @@ const TIMEZONES = [
   ["Europe/Madrid", "Madri"],
 ];
 
+/* Estilo de um molde: "ai:<id>" (animado pelo Claude) ou id clássico. */
+function styleInfo(value) {
+  if (String(value || "").startsWith("ai:")) {
+    const e = (S.estilos || []).find((x) => x.id === value.slice(3));
+    const sw = e?.swatch?.length ? e.swatch : ["#333", "#555", "#777"];
+    return { label: e ? e.name : "Estilo apagado", bg: `linear-gradient(135deg, ${sw.join(", ")})`, ai: true };
+  }
+  const c = S.status.styles.find((x) => x.id === value) || S.status.styles[0];
+  return { label: c.label, bg: gradientCss(c.gradient), ai: false };
+}
+function defaultStyle() {
+  const d = (S.estilos || []).find((e) => e.key === "dinamico" && e.status === "pronto");
+  return d ? "ai:" + d.id : "dinamico";
+}
+function estiloThumb(e) {
+  if (e.previews?.length) return `<div class="sw sw-frames">${e.previews.slice(0, 4).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}</div>`;
+  const sw = e.swatch?.length ? e.swatch : ["#333", "#555", "#777"];
+  return `<div class="sw sw-k" data-k="${esc(e.key || "")}" style="--c1:${sw[0]};--c2:${sw[1]};--c3:${sw[2] || sw[1]};background:linear-gradient(135deg, ${sw.join(", ")})"><i></i></div>`;
+}
+
 function moldeForm(m = {}) {
   const st = S.status;
   const ap = m.autopilot || {};
@@ -429,11 +449,17 @@ function moldeForm(m = {}) {
       <div><label>ID de voz ElevenLabs (opcional)</label><input name="elevenVoiceId" value="${esc(m.elevenVoiceId)}" placeholder="usa ElevenLabs se tiver chave"></div>
     </div>
     <div style="height:12px"></div>
-    <label>Estilo de edição</label>
-    <div class="styles" id="styles">${st.styles
-      .map((s) => `<div class="style-opt" data-style="${s.id}"><div class="sw" style="background:${gradientCss(s.gradient)}"></div><b>${esc(s.label)}</b><span>${esc(s.desc)}</span></div>`)
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><label style="margin:0">Estilo de edição · animado pelo Claude</label><a class="small" href="#estilos">${ic("plus")} aprender estilo de um vídeo</a></div>
+    <div class="styles" id="styles" style="margin-top:8px">${(S.estilos || [])
+      .filter((e) => e.status === "pronto")
+      .map((e) => `<div class="style-opt" data-style="ai:${e.id}">${estiloThumb(e)}<b>${esc(e.name)}${e.builtin ? "" : ` <span class="badge" style="display:inline;padding:1px 6px;font-size:10px">seu</span>`}</b><span>${esc(e.desc)}</span></div>`)
       .join("")}</div>
-    <input type="hidden" name="style" value="${esc(m.style || "dinamico")}">
+    <details style="margin-top:12px"><summary>Estilos clássicos (rápidos, sem IA na edição)</summary>
+      <div class="styles" style="margin-top:10px">${st.styles
+        .map((s) => `<div class="style-opt" data-style="${s.id}"><div class="sw" style="background:${gradientCss(s.gradient)}"></div><b>${esc(s.label)}</b><span>${esc(s.desc)}</span></div>`)
+        .join("")}</div>
+    </details>
+    <input type="hidden" name="style" value="${esc(m.style || defaultStyle())}">
     <div style="height:12px"></div>
     <div class="ap-box">
       <div class="row" style="justify-content:space-between">
@@ -478,11 +504,11 @@ function pageMoldes(editing) {
     <div id="formBox">${editing !== undefined ? moldeForm(editing) : ""}</div>
     ${S.moldes.length ? `<div class="grid cols-3">${S.moldes
       .map((m) => {
-        const st = S.status.styles.find((s) => s.id === m.style) || S.status.styles[0];
+        const st = styleInfo(m.style);
         return `<div class="card">
-          <div class="sw" style="height:8px;border-radius:6px;background:${gradientCss(st.gradient)};margin-bottom:10px"></div>
+          <div class="sw" style="height:8px;border-radius:6px;background:${st.bg};margin-bottom:10px"></div>
           <h3>${esc(m.name)}</h3>
-          <p class="muted small">${esc(m.niche || "sem nicho")} · ${m.format === "long" ? `longo ~${m.minutes || 8} min` : `Short ~${m.seconds || 50}s`} · ${esc(st.label)}</p>
+          <p class="muted small">${esc(m.niche || "sem nicho")} · ${m.format === "long" ? `longo ~${m.minutes || 8} min` : `Short ~${m.seconds || 50}s`} · ${esc(st.label)}${st.ai ? " · animado" : ""}</p>
           ${apStatus(m)}
           <div class="row"><button class="sm ghost" data-edit="${m.id}">Editar</button>${m.autopilot?.enabled ? `<button class="sm" data-run="${m.id}">Rodar agora</button>` : ""}<button class="sm danger" data-delm="${m.id}">Apagar</button></div>
         </div>`;
@@ -906,6 +932,100 @@ function pageConfig() {
     });
   };
   bindPwCard();
+}
+
+/* ---------------- Estilos ---------------- */
+async function pageEstilos() {
+  const learning = () => (S.estilos || []).some((e) => e.status === "aprendendo");
+  const render = () => {
+    const list = S.estilos || [];
+    const mine = list.filter((e) => !e.builtin);
+    const builtin = list.filter((e) => e.builtin);
+    const card = (e) => `<div class="card estilo ${e.status}" data-eid="${e.id}">
+        ${estiloThumb(e)}
+        <div class="row" style="justify-content:space-between;margin-top:10px">
+          <h3 style="margin:0">${esc(e.name)}</h3>
+          ${e.status === "aprendendo" ? `<span class="badge">${ic("spin")} ${esc(e.step || "Aprendendo")}</span>` : e.status === "erro" ? `<span class="badge err">Erro</span>` : e.builtin ? `<span class="badge">pronto</span>` : `<span class="badge ok">aprendido</span>`}
+        </div>
+        <p class="muted small" style="margin:6px 0 10px">${esc(e.status === "erro" ? e.error || "" : e.desc || "")}</p>
+        ${e.status === "pronto" ? `<details><summary>Ver o guia do estilo</summary><p class="small muted" style="white-space:pre-wrap;margin-top:8px">${esc(e.guide || "")}</p></details>` : ""}
+        <div class="row" style="margin-top:10px">
+          ${e.status === "pronto" ? `<button class="sm ghost" data-use="${e.id}">Usar num molde</button>` : ""}
+          ${!e.builtin ? `<button class="sm danger" data-dele="${e.id}">${ic("trash")} Apagar</button>` : ""}
+        </div>
+      </div>`;
+    view.innerHTML = `
+      <div class="page-head"><div><div class="eyebrow">Estilos</div><h1>Qualquer estilo de <em>edição</em></h1>
+        <p class="muted">Cole o link de um vídeo de referência e o Claude aprende o estilo dele: cores, fontes, ritmo, legendas e transições. Depois é só escolher no molde.</p></div></div>
+      ${S.status.claude ? "" : `<div class="notice">${ic("alert")}<div><b>Precisa da chave do Claude.</b> Para aprender estilos e animar vídeos, cadastre a chave em <a href="#config">Config</a>.</div></div>`}
+      <form class="card" id="lsf">
+        <h2>Aprender com um vídeo</h2>
+        <div class="grid cols-2" style="margin-top:10px">
+          <div><label>Link do vídeo (YouTube, Shorts, TikTok, Instagram…)</label><input name="url" inputmode="url" placeholder="https://youtube.com/shorts/…"></div>
+          <div><label>O que você mais gosta nele? (opcional)</label><input name="hint" placeholder="ex: as legendas e as transições rápidas"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button>${ic("bolt")} Aprender estilo</button>
+          <label class="btn ghost" style="margin:0;cursor:pointer">${ic("upload")} Enviar arquivo de vídeo<input type="file" id="lsFile" accept="video/*" hidden></label>
+        </div>
+        <p class="small muted" style="margin:10px 0 0">O sistema tira 16 quadros do vídeo e guarda só 4 para a prévia; o vídeo em si não fica salvo. Se o link não baixar (alguns sites bloqueiam), envie o arquivo.</p>
+      </form>
+      ${mine.length ? `<h2 style="margin:22px 0 12px">Seus estilos</h2><div class="grid cols-3">${mine.map(card).join("")}</div>` : ""}
+      <h2 style="margin:22px 0 12px">Prontos (${builtin.length})</h2>
+      <div class="grid cols-3">${builtin.map(card).join("")}</div>`;
+
+    const f = $("#lsf");
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      busy(e.submitter, async () => {
+        const url = f.url.value.trim();
+        if (!url) throw new Error("Cole o link do vídeo.");
+        await api("/api/estilos/learn", { body: { url, hint: f.hint.value } });
+        toast("Aprendendo o estilo. Leva cerca de 1 minuto.");
+        await refresh();
+      });
+    };
+    $("#lsFile").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 400 * 1024 * 1024) return toast("Arquivo maior que 400 MB.", true);
+      toast("Enviando o vídeo…", false, "tap");
+      try {
+        const ext = (file.name.split(".").pop() || "mp4").toLowerCase();
+        const r = await fetch(`/api/estilos/upload?ext=${encodeURIComponent(ext)}&hint=${encodeURIComponent(f.hint.value)}`, { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || `Erro ${r.status}`);
+        toast("Vídeo enviado. Aprendendo o estilo…");
+        await refresh();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+    view.querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => {
+      location.hash = "#moldes";
+      setTimeout(() => pageMoldes({ style: "ai:" + b.dataset.use }), 50);
+    }));
+    view.querySelectorAll("[data-dele]").forEach((b) => (b.onclick = () => {
+      if (!confirm("Apagar este estilo?")) return;
+      busy(b, async () => {
+        await api(`/api/estilos/${b.dataset.dele}`, { method: "DELETE" });
+        await refresh();
+      });
+    }));
+  };
+  const refresh = async () => {
+    S.estilos = await api("/api/estilos");
+    if (location.hash.replace("#", "") === "estilos") render();
+  };
+  render();
+  // Acompanha os estilos que estão sendo aprendidos.
+  pollTimer = setInterval(async () => {
+    if (!learning()) return;
+    const before = (S.estilos || []).filter((e) => e.status === "aprendendo").map((e) => e.id);
+    await refresh();
+    const finished = (S.estilos || []).find((e) => before.includes(e.id) && e.status !== "aprendendo");
+    if (finished) toast(finished.status === "pronto" ? `Estilo aprendido: ${finished.name}` : "Não consegui aprender esse estilo.", finished.status !== "pronto", finished.status === "pronto" ? "done" : undefined);
+  }, 3000);
 }
 
 boot().catch((e) => toast(e.message, true));
