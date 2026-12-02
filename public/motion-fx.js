@@ -156,7 +156,7 @@
     const $ = (q) => splash.querySelector(q);
     const logo = $(".sp-logo"), glow = $(".sp-glow"), rings = splash.querySelectorAll(".sp-ring");
     const word = $(".sp-word"), load = $(".sp-load"), sparks = $(".sp-sparks");
-    const varL = splitLetters($(".sp-var")), agL = splitLetters($(".sp-agente"));
+    const varL = splitLetters($(".sp-var")), agL = [$(".sp-agente")];
     const fullW = word.scrollWidth;
     M.animate(word, { maxWidth: 0, opacity: 0 }, { duration: 0 });
     M.animate([...varL, ...agL], { opacity: 0 }, { duration: 0 });
@@ -187,10 +187,18 @@
     await wait(260);
 
     // 3) o nome abre ao lado do ícone, letra por letra
+    // estilo "kinetic": cada letra cai, amassa ao bater e volta (squash & stretch)
+    M.animate(word, { maxWidth: [0, fullW + 8], opacity: [0, 1] }, { duration: 0.45, ease: [0.16, 1, 0.3, 1] });
+    varL.forEach((l, i) => setTimeout(() => window.sfx?.play("plop"), 120 + i * 110 + 230));
+    M.animate(varL,
+      { opacity: [0, 1, 1, 1, 1], y: [-90, 0, -14, 0, 0], scaleY: [1.35, 0.62, 1.12, 0.96, 1], scaleX: [0.8, 1.28, 0.94, 1.02, 1], rotate: [-8, 0, 2, 0, 0] },
+      { duration: 0.7, times: [0, 0.38, 0.62, 0.82, 1], ease: "easeOut", delay: M.stagger(0.11, { startDelay: 0.12 }) });
+    await wait(120 + varL.length * 110 + 350);
+    // selo "AGENTE" estoura no lugar
     window.sfx?.play("reveal");
-    M.animate(word, { maxWidth: [0, fullW + 4], opacity: [0, 1] }, { duration: 0.7, ease: [0.16, 1, 0.3, 1] });
-    M.animate(varL, { opacity: [0, 1], y: [34, 0], filter: ["blur(6px)", "blur(0px)"] }, { type: "spring", stiffness: 300, damping: 22, delay: M.stagger(0.06, { startDelay: 0.12 }) });
-    await M.animate(agL, { opacity: [0, 1], x: [-8, 0] }, { duration: 0.4, ease: "easeOut", delay: M.stagger(0.035, { startDelay: 0.35 }) });
+    await M.animate(agL, { opacity: [0, 1], scale: [0.2, 1.18, 0.94, 1], rotate: [-12, 4, -3] }, { duration: 0.5, ease: [0.2, 0.9, 0.3, 1.25] });
+    // a palavra inteira dá um "pulinho" final junto com o ícone
+    M.animate([...varL, ...agL, logo], { y: [0, -6, 0] }, { duration: 0.32, ease: "easeOut" });
 
     // 4) aparece a barra de carregamento (ou, se tiver senha, o cadeado — ver authIn)
     if (showLoad) {

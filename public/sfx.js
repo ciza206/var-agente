@@ -103,6 +103,11 @@
         tone(f * 2, t + i * 0.035, 1.1, { type: "sine", gain: 0.012, attack: 0.25 });
       });
     },
+    // letra caindo no chão (abertura): "plop" curto e grave
+    plop: (t) => {
+      tone(260, t, 0.12, { type: "sine", gain: 0.22, glide: 120, attack: 0.002 });
+      noise(t, 0.05, { from: 1200, to: 400, gain: 0.05, q: 1, type: "lowpass" });
+    },
     // senha certa: clique duplo de fechadura + brilho quente subindo
     enter: (t) => {
       noise(t, 0.03, { from: 2600, to: 1800, gain: 0.16, q: 3 });

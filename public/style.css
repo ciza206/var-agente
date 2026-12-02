@@ -639,3 +639,15 @@ body.touring #helpBtn { opacity: 0; pointer-events: none; }
   .pthumb { width: 78px; }
   .pchip { padding: 4px 8px; font-size: 10.5px; }
 }
+
+/* Abertura: nome em letra grossa (estilo kinetic) e selo "AGENTE" */
+.sp-word { gap: .45em; overflow: visible; padding: 18px 6px; }
+.sp-var { font-family: "Archivo Black", "Inter", sans-serif; font-weight: 400; font-size: 78px; letter-spacing: -0.03em; line-height: .9; text-transform: uppercase;
+  color: var(--text); text-shadow: 0 6px 0 rgba(0,0,0,.35); }
+.sp-var span { transform-origin: 50% 100%; }
+.sp-agente { font-family: "Inter", sans-serif; font-size: 13px; font-weight: 900; letter-spacing: .18em; color: #17130b; padding: 8px 12px 7px; margin-top: 6px;
+  border-radius: 10px; background: var(--gold-grad); box-shadow: 0 8px 22px -8px rgba(214,183,122,.7), inset 0 1px 0 rgba(255,255,255,.5); transform: rotate(-3deg); }
+@media (max-width: 480px) {
+  .sp-var { font-size: 56px; }
+  .sp-agente { font-size: 10.5px; padding: 6px 9px 5px; }
+}
