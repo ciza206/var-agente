@@ -5,6 +5,35 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + " mi" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + " mil" : String(n ?? 0));
 const fmtDate = (d) => (d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
 
+const ICONS = {
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+  note: '<path d="M4 4h16v12l-4 4H4z"/><path d="M16 20v-4h4"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 19 5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4M9 14h.01M15 14h.01"/>',
+  alert: '<path d="M12 3 2 21h20z"/><path d="M12 10v4M12 17h.01"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>',
+  bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z"/>',
+  play: '<path d="m7 4 13 8-13 8z"/>',
+  download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  spin: '<path d="M12 3a9 9 0 1 0 9 9"/>',
+  link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  money: '<rect x="2" y="6" width="20" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  edit: '<path d="M4 20h4L20 8l-4-4L4 16z"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/>',
+};
+const ic = (n, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24">${ICONS[n] || ""}</svg>`;
+
 const S = { status: null, moldes: [], ideas: [], hunt: null, selected: new Map(), channels: [] };
 let pollTimer = null;
 
@@ -45,20 +74,79 @@ async function busy(btn, fn) {
   }
 }
 
-/* ---------------- Tema ---------------- */
-function applyTheme() {
-  let t = null;
-  try { t = localStorage.getItem("va-theme"); } catch {}
-  if (t) document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
+/* ---------------- Papel de parede ---------------- */
+const WALLS = [
+  ["rubi", "Rubi", "linear-gradient(135deg,#ff2d55,#c2185b,#ff6a3d)"],
+  ["por-do-sol", "Pôr do sol", "linear-gradient(135deg,#f97316,#ec4899,#facc15)"],
+  ["aurora", "Aurora", "linear-gradient(135deg,#7c3aed,#06b6d4,#22c55e)"],
+  ["oceano", "Oceano", "linear-gradient(135deg,#0ea5e9,#2563eb,#14b8a6)"],
+  ["grafite", "Grafite", "linear-gradient(135deg,#52525b,#27272a,#71717a)"],
+];
+function getWall() {
+  try { return localStorage.getItem("va-wall") || "rubi"; } catch { return "rubi"; }
 }
-function toggleTheme() {
-  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-  const next = cur === "light" ? "dark" : "light";
-  try { localStorage.setItem("va-theme", next); } catch {}
-  document.documentElement.dataset.theme = next;
+function setWall(w) {
+  try { localStorage.setItem("va-wall", w); } catch {}
+  document.body.dataset.wall = w;
 }
-applyTheme();
+document.body.dataset.wall = getWall();
+
+/* ---------------- Ilha dinâmica ---------------- */
+let islandTimer = null;
+let islandData = [];
+async function refreshIsland() {
+  try {
+    islandData = await api("/api/videos");
+  } catch {
+    return;
+  }
+  const active = islandData.filter((v) => v.status === "produzindo" || v.status === "na_fila");
+  const doing = islandData.find((v) => v.status === "produzindo");
+  const el = $("#island");
+  el.classList.remove("hide");
+  el.classList.toggle("busy", Boolean(active.length));
+  const dot = $("#islandDot");
+  if (doing) {
+    dot.className = "dot busy";
+    dot.innerHTML = ic("spin");
+    $("#islandTxt").textContent = `${doing.progress || 0}% · ${active.length > 1 ? active.length + " na fila" : "produzindo"}`;
+  } else if (active.length) {
+    dot.className = "dot busy";
+    dot.innerHTML = ic("clock");
+    $("#islandTxt").textContent = `${active.length} na fila`;
+  } else {
+    dot.className = "dot ok";
+    dot.innerHTML = ic("check");
+    $("#islandTxt").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+  if ($("#islandPanel").classList.contains("open")) renderIslandPanel();
+}
+function renderIslandPanel() {
+  const active = islandData.filter((v) => v.status === "produzindo" || v.status === "na_fila");
+  const recent = islandData.filter((v) => v.status === "pronto" || v.status === "erro").slice(0, 3);
+  const item = (v) => `<a class="ip-item" href="#videos" style="text-decoration:none;color:inherit">
+      <div class="ip-art">${v.files ? `<img src="${v.files.thumb}" alt="">` : ic(v.status === "erro" ? "alert" : "film")}</div>
+      <div style="min-width:0">
+        <div class="ip-title">${esc(v.title || v.idea?.title || "Vídeo")}</div>
+        <div class="small muted">${esc(v.moldeName)} · ${esc(v.status === "erro" ? "Erro" : v.step || "")}</div>
+        ${v.status === "produzindo" || v.status === "na_fila" ? `<div class="progress" style="margin:8px 0 0"><i style="width:${v.progress || 0}%"></i></div>` : ""}
+      </div></a>`;
+  $("#islandPanel").innerHTML = `
+    <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Produção</h3><span class="small muted">${active.length} em andamento</span></div>
+    ${active.length ? active.map(item).join("") : `<p class="small muted" style="margin:6px 0">Nada sendo produzido agora.</p>`}
+    ${recent.length ? `<div class="small muted" style="margin-top:10px">Recentes</div>${recent.map(item).join("")}` : ""}`;
+}
+function startIsland() {
+  $("#island").onclick = () => {
+    const p = $("#islandPanel");
+    p.classList.toggle("open");
+    if (p.classList.contains("open")) renderIslandPanel();
+  };
+  $("#islandPanel").onclick = () => $("#islandPanel").classList.remove("open");
+  clearInterval(islandTimer);
+  refreshIsland();
+  islandTimer = setInterval(refreshIsland, 4000);
+}
 
 /* ---------------- Login ---------------- */
 async function boot() {
@@ -67,24 +155,38 @@ async function boot() {
   $("#login").classList.add("hide");
   $("#app").classList.remove("hide");
   await loadBase();
+  startIsland();
   route();
 }
 
 function showLogin(hasPassword = true) {
   $("#app").classList.add("hide");
+  $("#island").classList.add("hide");
+  $("#islandPanel").classList.remove("open");
+  clearInterval(islandTimer);
   const box = $("#login");
   box.classList.remove("hide");
   box.innerHTML = `
-    <div class="brand"><span class="logo">V</span><span>Var <b>Agente</b></span></div>
-    <p class="muted">Seu agente de canais no automático.</p>
+    <div class="lock-time" id="lockTime"></div>
+    <div class="lock-date" id="lockDate"></div>
     <form class="card" id="lf">
+      <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><span class="logo">V</span><span>Var <b>Agente</b></span></div>
       <h2>${hasPassword ? "Entrar" : "Crie sua senha"}</h2>
       <p class="muted small">${hasPassword ? "Digite a senha de acesso." : "Primeiro acesso: escolha a senha que protege o seu Var Agente."}</p>
       <label>Senha</label>
       <input type="password" name="password" autocomplete="${hasPassword ? "current-password" : "new-password"}" required minlength="${hasPassword ? 1 : 6}" />
       <div style="height:12px"></div>
-      <button style="width:100%">${hasPassword ? "Entrar" : "Criar senha e entrar"}</button>
+      <button style="width:100%">${ic("lock")} ${hasPassword ? "Desbloquear" : "Criar senha e entrar"}</button>
     </form>`;
+  const tick = () => {
+    const d = new Date();
+    if (!$("#lockTime")) return;
+    $("#lockTime").textContent = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    $("#lockDate").textContent = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  };
+  tick();
+  clearInterval(window._lockT);
+  window._lockT = setInterval(tick, 10000);
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const password = e.target.password.value;
@@ -118,7 +220,7 @@ function demoNotice() {
   if (!s.youtubeSearch) missing.push("YouTube Data API (ideias reais)");
   if (!s.oauth) missing.push("Google OAuth (postar)");
   if (!missing.length) return "";
-  return `<div class="notice"><b>Modo demonstração.</b> Faltam chaves: ${missing.join(", ")}. Tudo funciona com exemplos até você cadastrar em <a href="#config">Config</a>.</div>`;
+  return `<div class="notice">${ic("alert")}<div><b>Modo demonstração.</b> Faltam chaves: ${missing.join(", ")}. Tudo funciona com exemplos até você cadastrar em <a href="#config">Config</a>.</div></div>`;
 }
 
 /* ---------------- Ideias ---------------- */
@@ -132,14 +234,14 @@ function ideaCard(i, saved) {
     <div class="body">
       <div class="title">${esc(i.title)}</div>
       <div class="stats">
-        ${i.views ? `<span>👁 ${num(i.views)}</span>` : ""}
-        ${i.subs ? `<span>👥 ${num(i.subs)} inscritos</span>` : ""}
+        ${i.views ? `<span>${ic("eye")} ${num(i.views)}</span>` : ""}
+        ${i.subs ? `<span>${ic("users")} ${num(i.subs)}</span>` : ""}
         ${i.channelTitle ? `<span>${esc(i.channelTitle)}</span>` : ""}
         ${i.demo ? `<span class="badge demo">DEMO</span>` : ""}
       </div>
-      ${i.notes ? `<div class="small muted">📝 ${esc(i.notes)}</div>` : ""}
+      ${i.notes ? `<div class="small muted">${esc(i.notes)}</div>` : ""}
       <div class="actions">
-        <button class="sm ${sel ? "green" : ""}" data-sel="${esc(key)}">${sel ? "✓ Selecionada" : "Selecionar"}</button>
+        <button class="sm ${sel ? "green" : ""}" data-sel="${esc(key)}">${sel ? ic("check") + " Selecionada" : "Selecionar"}</button>
         ${saved ? `<button class="sm danger" data-del="${i.id}">Apagar</button>` : `<button class="sm ghost" data-save="${esc(i.videoId)}">Salvar</button>`}
         ${i.url ? `<a class="btn ghost sm" href="${esc(i.url)}" target="_blank" rel="noopener">Ver</a>` : ""}
       </div>
@@ -150,7 +252,7 @@ function ideaCard(i, saved) {
 function pageIdeias() {
   const h = S.hunt;
   view.innerHTML = `
-    <div class="page-head"><div><h1>Radar de ideias</h1><p class="muted">Escolha um nicho e o radar mostra vídeos que passaram muito da média do próprio canal — sinal de tema com demanda.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 1</div><h1>Radar de ideias</h1><p class="muted">Escolha um nicho e o radar mostra vídeos que passaram muito da média do próprio canal — sinal de tema com demanda.</p></div></div>
     ${demoNotice()}
     <form class="card" id="hf">
       <div class="grid cols-4">
@@ -159,13 +261,13 @@ function pageIdeias() {
         <div><label>Publicados nos últimos</label><select name="days"><option>7</option><option selected>30</option><option>90</option><option>365</option></select></div>
         <div><label>Idioma</label><select name="language"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></div>
         <div><label>Só canais pequenos (máx. inscritos)</label><input name="maxSubs" type="number" placeholder="ex: 50000 (vazio = todos)"></div>
-        <div style="align-self:end"><button style="width:100%">📡 Buscar no radar</button></div>
+        <div style="align-self:end"><button style="width:100%">${ic("radar")} Buscar</button></div>
       </div>
     </form>
     <div class="row" style="justify-content:space-between;margin:6px 0 12px">
       <h2 style="margin:0">${h ? `Resultados (${h.items.length})` : "Ideias salvas"}</h2>
       <div class="row">
-        <button class="ghost sm" id="manual">+ Ideia manual</button>
+        <button class="ghost sm" id="manual">${ic("plus")} Ideia manual</button>
         ${S.selected.size ? `<a class="btn sm" href="#produzir">Produzir ${S.selected.size} selecionada(s) →</a>` : ""}
       </div>
     </div>
@@ -277,7 +379,7 @@ function moldeForm(m = {}) {
     <div style="height:12px"></div>
     <div class="ap-box">
       <div class="row" style="justify-content:space-between">
-        <div><h3 style="margin:0">🤖 Piloto automático</h3><p class="muted small" style="margin:2px 0 0">Todo dia busca ideias novas, produz e agenda nos horários escolhidos. Sem você clicar.</p></div>
+        <div><h3 class="ap-title" style="margin:0">${ic("bot")} Piloto automático</h3><p class="muted small" style="margin:2px 0 0">Todo dia busca ideias novas, produz e agenda nos horários escolhidos. Sem você clicar.</p></div>
         <label class="switch"><input type="checkbox" name="ap_enabled" ${ap.enabled ? "checked" : ""}><span></span></label>
       </div>
       <div class="grid cols-3" style="margin-top:12px">
@@ -302,19 +404,19 @@ function moldeForm(m = {}) {
 
 function apStatus(m) {
   const ap = m.autopilot;
-  if (!ap?.enabled) return `<p class="small muted">🤖 Piloto desligado</p>`;
+  if (!ap?.enabled) return `<p class="small muted" style="display:flex;gap:6px;align-items:center">${ic("bot")} Piloto desligado</p>`;
   const ch = S.channels.find((c) => c.id === ap.channelId);
   return `<div class="ap-status ${ap.lastError ? "bad" : ""}">
-    <b>🤖 Piloto ligado</b> · ${(ap.times || []).join(", ")} · ${ch ? "posta em " + esc(ch.title) : "só produz"}
-    ${ap.lastError ? `<div>⚠ ${esc(ap.lastError)}</div>` : ap.lastMessage ? `<div>${esc(ap.lastMessage)}</div>` : `<div>Aguardando a primeira verificação (a cada 10 min).</div>`}
+    <b>Piloto ligado</b> · ${(ap.times || []).join(", ")} · ${ch ? "posta em " + esc(ch.title) : "só produz"}
+    ${ap.lastError ? `<div>${esc(ap.lastError)}</div>` : ap.lastMessage ? `<div>${esc(ap.lastMessage)}</div>` : `<div>Aguardando a primeira verificação (a cada 10 min).</div>`}
     ${ap.lastRun ? `<div class="muted">Última verificação: ${fmtDate(ap.lastRun)}</div>` : ""}
   </div>`;
 }
 
 function pageMoldes(editing) {
   view.innerHTML = `
-    <div class="page-head"><div><h1>Moldes de canal</h1><p class="muted">Um molde por canal: nicho, público, tom, voz e estilo visual. Configure uma vez e reutilize sempre.</p></div>
-      <button id="newM">+ Novo molde</button></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 2</div><h1>Moldes de canal</h1><p class="muted">Um molde por canal: nicho, público, tom, voz e estilo visual. Configure uma vez e reutilize sempre.</p></div>
+      <button id="newM">${ic("plus")} Novo molde</button></div>
     <div id="formBox">${editing !== undefined ? moldeForm(editing) : ""}</div>
     ${S.moldes.length ? `<div class="grid cols-3">${S.moldes
       .map((m) => {
@@ -411,7 +513,7 @@ function pageProduzir() {
   tomorrow.setHours(12, 0, 0, 0);
   const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
   view.innerHTML = `
-    <div class="page-head"><div><h1>Linha de produção</h1><p class="muted">Junte ideias + molde e o agente cuida do roteiro, narração, edição, capa e SEO. Dá para produzir vários de uma vez.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 3</div><h1>Linha de produção</h1><p class="muted">Junte ideias + molde e o agente cuida do roteiro, narração, edição, capa e SEO. Dá para produzir vários de uma vez.</p></div></div>
     ${demoNotice()}
     ${!S.moldes.length ? `<div class="notice">Você ainda não tem moldes. <a href="#moldes">Crie um molde</a> primeiro.</div>` : ""}
     <form class="card" id="pf">
@@ -431,7 +533,7 @@ function pageProduzir() {
         <div><label>Ou publicar</label><select name="mode"><option value="schedule">Agendado (acima)</option><option value="now">Na hora</option></select></div>
       </div>
       <div style="height:16px"></div>
-      <button ${S.moldes.length ? "" : "disabled"}>⚡ Produzir</button>
+      <button ${S.moldes.length ? "" : "disabled"}>${ic("bolt")} Produzir</button>
     </form>
     <h2 style="margin-top:20px">Fila agora</h2>
     <div id="queue" class="videos"></div>
@@ -469,7 +571,7 @@ function statusBadge(v) {
   if (v.status === "erro") return `<span class="badge err">Erro</span>`;
   if (v.upload) return `<span class="badge ok">${v.upload.publishAt ? "Agendado " + fmtDate(v.upload.publishAt) : "Publicado"}</span>`;
   if (v.status === "pronto") return `<span class="badge ok">Pronto</span>`;
-  return `<span class="badge">${esc(v.step || v.status)}</span>`;
+  return `<span class="badge">${v.status === "na_fila" ? "Na fila" : "Produzindo"}</span>`;
 }
 
 function videoCard(v) {
@@ -481,9 +583,10 @@ function videoCard(v) {
     <div>
       <div class="row" style="justify-content:space-between">
         <span class="small muted">${esc(v.moldeName)} · ${fmtDate(v.createdAt)}</span>
-        <div class="row">${v.source === "piloto" ? `<span class="badge">🤖 piloto${v.plannedFor ? " · " + fmtDate(v.plannedFor) : ""}</span>` : ""}${v.demoScript ? `<span class="badge demo">roteiro demo</span>` : ""}${(v.voiceEngines || []).includes("silencio") ? `<span class="badge">sem voz</span>` : ""}${statusBadge(v)}</div>
+        <div class="row">${v.source === "piloto" ? `<span class="badge">${ic("bot")} piloto${v.plannedFor ? " · " + fmtDate(v.plannedFor) : ""}</span>` : ""}${v.demoScript ? `<span class="badge demo">roteiro demo</span>` : ""}${(v.voiceEngines || []).includes("silencio") ? `<span class="badge">sem voz</span>` : ""}${statusBadge(v)}</div>
       </div>
-      ${v.status !== "pronto" && v.status !== "erro" ? `<div class="progress"><i style="width:${v.progress || 0}%"></i></div><div class="small muted">${esc(v.step)}</div>` : ""}
+      <div class="vtitle">${esc(v.title || v.idea?.title || "Vídeo")}</div>
+      ${v.status !== "pronto" && v.status !== "erro" ? `<div class="progress"><i style="width:${v.progress || 0}%"></i></div><div class="progress-meta"><span>${esc(v.step)}</span><span>${v.progress || 0}%</span></div>` : ""}
       ${v.error ? `<p class="small" style="color:var(--danger)">${esc(v.error)}</p>` : ""}
       ${v.uploadError ? `<p class="small" style="color:var(--danger)">Envio: ${esc(v.uploadError)}</p>` : ""}
       ${v.status === "pronto" ? `
@@ -497,24 +600,24 @@ function videoCard(v) {
         </details>
         <div style="height:10px"></div>
         <div class="row">
-          <button class="sm ghost" data-act="save">Salvar textos</button>
-          <a class="btn sm ghost" href="${v.files?.video}" download="video.mp4">Baixar vídeo</a>
-          <a class="btn sm ghost" href="${v.files?.thumb}" download="thumb.jpg">Baixar thumb</a>
+          <button class="sm ghost" data-act="save">${ic("edit")} Salvar textos</button>
+          <a class="btn sm ghost" href="${v.files?.video}" download="video.mp4">${ic("download")} Vídeo</a>
+          <a class="btn sm ghost" href="${v.files?.thumb}" download="thumb.jpg">${ic("download")} Capa</a>
           ${v.upload ? `<a class="btn sm green" href="${esc(v.upload.url)}" target="_blank" rel="noopener">Abrir no YouTube</a>` : ""}
         </div>
-        ${!v.upload ? `<div class="card" style="margin:10px 0 0;padding:12px;background:var(--panel-2)">
+        ${!v.upload ? `<div class="upload-box">
           ${S.channels.length ? `<div class="row">
             <div class="grow"><label>Canal</label><select data-u="channel">${channelOpts}</select></div>
             <div class="grow"><label>Agendar (vazio = publicar agora)</label><input type="datetime-local" data-u="when"></div>
-            <button class="sm" data-act="upload" style="align-self:end">⬆ Upload</button>
+            <button class="sm" data-act="upload" style="align-self:end">${ic("upload")} Upload</button>
           </div>` : `<span class="small muted">Para postar direto, conecte um canal no <a href="#painel">Painel</a>.</span>`}
         </div>` : ""}` : ""}
       <div class="row" style="margin-top:10px">
-        ${v.status === "erro" ? `<button class="sm" data-act="retry">Tentar de novo</button>` : ""}
-        <button class="sm danger" data-act="delete">Apagar</button>
+        ${v.status === "erro" ? `<button class="sm" data-act="retry">${ic("refresh")} Tentar de novo</button>` : ""}
+        <button class="sm danger" data-act="delete">${ic("trash")} Apagar</button>
       </div>
       <details style="margin-top:8px"><summary>Ideia e registro</summary>
-        <p class="small" style="margin-top:6px">💡 ${esc(v.idea?.title)} ${v.idea?.url ? `· <a href="${esc(v.idea.url)}" target="_blank" rel="noopener">referência</a>` : ""}</p>
+        <p class="small" style="margin-top:6px">${esc(v.idea?.title)} ${v.idea?.url ? `· <a href="${esc(v.idea.url)}" target="_blank" rel="noopener">referência</a>` : ""}</p>
         <div class="log">${esc((v.log || []).join("\n"))}</div>
       </details>
     </div>
@@ -523,8 +626,8 @@ function videoCard(v) {
 
 async function pageVideos() {
   view.innerHTML = `
-    <div class="page-head"><div><h1>Estúdio de upload</h1><p class="muted">Assista, ajuste título, descrição e tags, e publique ou agende direto no canal.</p></div>
-      <a class="btn" href="#produzir">+ Produzir mais</a></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1>Estúdio de upload</h1><p class="muted">Assista, ajuste título, descrição e tags, e publique ou agende direto no canal.</p></div>
+      <a class="btn" href="#produzir">${ic("plus")} Produzir mais</a></div>
     <div id="vlist" class="videos"><div class="empty">Carregando…</div></div>`;
   await renderVideos(true);
   pollTimer = setInterval(() => renderVideos(false), 4000);
@@ -576,13 +679,13 @@ function sparkline(values) {
   const max = Math.max(...values, 1);
   const w = 300, h = 48;
   const pts = values.map((v, i) => `${((i / Math.max(1, values.length - 1)) * w).toFixed(1)},${(h - 4 - (v / max) * (h - 8)).toFixed(1)}`).join(" ");
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent-2)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
 async function pagePainel() {
   view.innerHTML = `
-    <div class="page-head"><div><h1>Visão geral</h1><p class="muted">Desempenho dos canais conectados nos últimos 28 dias e o andamento da produção.</p></div>
-      ${S.status.oauth ? `<a class="btn" href="/auth/google">+ Conectar canal</a>` : `<a class="btn ghost" href="#config">Configurar Google para conectar canais</a>`}</div>
+    <div class="page-head"><div><div class="eyebrow">Seus canais</div><h1>Visão geral</h1><p class="muted">Desempenho dos canais conectados nos últimos 28 dias e o andamento da produção.</p></div>
+      ${S.status.oauth ? `<a class="btn" href="/auth/google">${ic("plus")} Conectar canal</a>` : `<a class="btn ghost" href="#config">Configurar Google para conectar canais</a>`}</div>
     <div id="dash"><div class="empty">Carregando…</div></div>`;
   try {
     const d = await api("/api/dashboard");
@@ -591,10 +694,10 @@ async function pagePainel() {
     const tot = d.channels.reduce((a, c) => ({ subs: a.subs + (c.subscribers || 0), views: a.views + (c.last28?.views || 0), rev: a.rev + (c.last28?.revenue || 0) }), { subs: 0, views: 0, rev: 0 });
     $("#dash").innerHTML = `
       <div class="grid cols-4" style="margin-bottom:14px">
-        <div class="kpi"><div class="v">${num(tot.subs)}</div><div class="l">inscritos (todos os canais)</div></div>
-        <div class="kpi"><div class="v">${num(tot.views)}</div><div class="l">views em 28 dias</div></div>
-        <div class="kpi"><div class="v">${tot.rev ? "US$ " + tot.rev.toFixed(2) : "—"}</div><div class="l">receita estimada 28 dias</div></div>
-        <div class="kpi"><div class="v">${p.prontos}<span class="muted" style="font-size:15px"> / ${p.total}</span></div><div class="l">vídeos prontos · ${p.naFila} na fila · ${p.enviados} enviados</div></div>
+        <div class="kpi"><div class="k-ic">${ic("users")}</div><div class="v">${num(tot.subs)}</div><div class="l">inscritos (todos os canais)</div></div>
+        <div class="kpi"><div class="k-ic">${ic("eye")}</div><div class="v">${num(tot.views)}</div><div class="l">views em 28 dias</div></div>
+        <div class="kpi"><div class="k-ic">${ic("money")}</div><div class="v">${tot.rev ? "US$ " + tot.rev.toFixed(2) : "—"}</div><div class="l">receita estimada 28 dias</div></div>
+        <div class="kpi"><div class="k-ic">${ic("film")}</div><div class="v">${p.prontos}<span class="muted" style="font-size:15px"> / ${p.total}</span></div><div class="l">vídeos prontos · ${p.naFila} na fila · ${p.enviados} enviados</div></div>
       </div>
       ${d.channels.length ? d.channels
         .map((c) => `<div class="card">
@@ -642,7 +745,7 @@ const KEY_HELP = {
 function pageConfig() {
   const st = S.status;
   view.innerHTML = `
-    <div class="page-head"><div><h1>Configurações</h1><p class="muted">As chaves ficam guardadas só no seu servidor. O site nunca mostra o valor de volta.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Ajustes</div><h1>Configurações</h1><p class="muted">As chaves ficam guardadas só no seu servidor. O site nunca mostra o valor de volta.</p></div></div>
     <form class="card" id="cf">
       <h2>Chaves de API</h2>
       <div class="grid" style="margin-top:10px">
@@ -665,10 +768,11 @@ function pageConfig() {
         <div><label>Nova senha</label><input type="password" name="next" autocomplete="new-password" minlength="6" required></div>
       </div>
       <div style="height:12px"></div>
-      <div class="row"><button>Trocar senha</button><button type="button" class="ghost" id="logout">Sair</button></div>
+      <div class="row"><button>Trocar senha</button><button type="button" class="ghost" id="logout">${ic("logout")} Sair</button></div>
     </form>
-    <div class="card"><h2>Aparência</h2><p class="muted small">Alterna entre tema escuro e claro neste aparelho.</p><button class="ghost" id="themeBtn">🌓 Trocar tema</button></div>`;
-  $("#themeBtn").onclick = toggleTheme;
+    <div class="card"><h2>Papel de parede</h2><p class="muted small">Escolha as cores do fundo neste aparelho.</p>
+      <div class="walls">${WALLS.map(([id, name, g]) => `<button class="wall-opt ${getWall() === id ? "sel" : ""}" data-wall="${id}" title="${name}" style="background:${g}"></button>`).join("")}</div></div>`;
+  view.querySelectorAll("[data-wall]").forEach((b) => (b.onclick = () => { setWall(b.dataset.wall); pageConfig(); }));
   $("#cf").onsubmit = (e) => {
     e.preventDefault();
     const body = {};
