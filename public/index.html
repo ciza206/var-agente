@@ -16,6 +16,20 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- Abertura: o ícone estoura, o nome aparece e o site carrega -->
+  <div id="splash" aria-label="Carregando Var Agente" role="status">
+    <div class="sp-stage">
+      <div class="sp-mark">
+        <div class="sp-glow"></div>
+        <div class="sp-ring"></div>
+        <div class="sp-ring r2"></div>
+        <div class="sp-sparks"></div>
+        <img class="sp-logo" src="logo.svg" alt="">
+      </div>
+      <div class="sp-word"><span class="sp-var">Var</span><span class="sp-agente">Agente</span></div>
+    </div>
+    <div class="sp-load"><div class="sp-bar"><i></i></div><div class="sp-status">Preparando seu estúdio…</div></div>
+  </div>
   <!-- Ilha dinâmica: mostra a produção em tempo real -->
   <button class="island hide" id="island" aria-label="Status da produção">
     <span class="dot" id="islandDot"></span>

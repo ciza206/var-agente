@@ -32,16 +32,7 @@ const wrap = (fn) => (req, res) =>
   });
 
 // ---------- Login ----------
-app.get("/api/session", (req, res) => res.json({ logged: auth.isLogged(req), hasPassword: auth.hasPassword() }));
-
-app.post("/api/setup", (req, res) => {
-  if (auth.hasPassword()) return res.status(400).json({ error: "A senha já foi criada." });
-  const { password } = req.body || {};
-  if (!password || password.length < 6) return res.status(400).json({ error: "Use pelo menos 6 caracteres." });
-  auth.setPassword(password);
-  auth.login(res, req.secure);
-  res.json({ ok: true });
-});
+app.get("/api/session", (req, res) => res.json({ logged: auth.isLogged(req), hasPassword: auth.hasPassword(), passwordFromEnv: auth.passwordFromEnv() }));
 
 const attempts = new Map();
 app.post("/api/login", (req, res) => {
@@ -88,12 +79,22 @@ app.post("/api/config", (req, res) => {
   res.json({ ok: true });
 });
 
+// Liga a senha (se ainda não existe) ou troca a senha atual.
 app.post("/api/password", (req, res) => {
   const { current, next } = req.body || {};
-  if (!auth.checkPassword(String(current || ""))) return res.status(401).json({ error: "Senha atual incorreta." });
+  if (auth.passwordFromEnv()) return res.status(400).json({ error: "A senha está definida no servidor (APP_PASSWORD)." });
+  if (auth.hasPassword() && !auth.checkPassword(String(current || ""))) return res.status(401).json({ error: "Senha atual incorreta." });
   if (!next || next.length < 6) return res.status(400).json({ error: "Use pelo menos 6 caracteres." });
   auth.setPassword(next);
   auth.login(res, req.secure);
+  res.json({ ok: true });
+});
+
+// Desliga a senha: o site volta a abrir direto.
+app.post("/api/password/remove", (req, res) => {
+  if (auth.passwordFromEnv()) return res.status(400).json({ error: "A senha está definida no servidor (APP_PASSWORD)." });
+  if (!auth.checkPassword(String(req.body?.current || ""))) return res.status(401).json({ error: "Senha atual incorreta." });
+  auth.clearPassword();
   res.json({ ok: true });
 });
 

@@ -137,10 +137,93 @@
     },
   };
 
+  // ---------- Abertura (splash) ----------
+  function splitLetters(el) {
+    if (el.dataset.split) return [...el.children];
+    const text = el.textContent;
+    el.textContent = "";
+    el.dataset.split = "1";
+    return [...text].map((ch) => {
+      const sp = document.createElement("span");
+      sp.textContent = ch;
+      el.appendChild(sp);
+      return sp;
+    });
+  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  fx.intro = async function (splash) {
+    const $ = (q) => splash.querySelector(q);
+    const logo = $(".sp-logo"), glow = $(".sp-glow"), rings = splash.querySelectorAll(".sp-ring");
+    const word = $(".sp-word"), load = $(".sp-load"), sparks = $(".sp-sparks");
+    const varL = splitLetters($(".sp-var")), agL = splitLetters($(".sp-agente"));
+    const fullW = word.scrollWidth;
+    M.animate(word, { maxWidth: 0, opacity: 0 }, { duration: 0 });
+    M.animate([...varL, ...agL], { opacity: 0 }, { duration: 0 });
+
+    // 1) o ícone entra girando, saindo do desfoque
+    M.animate(glow, { opacity: [0, 0.6], scale: [0.4, 1] }, { duration: 0.6, ease: "easeOut" });
+    await M.animate(logo, { opacity: [0, 1], scale: [0.25, 1.12], rotate: [-24, 0], filter: ["blur(10px)", "blur(0px)"] }, { duration: 0.55, ease: [0.2, 0.9, 0.3, 1.25] });
+
+    // 2) estouro: o ícone comprime e volta, anéis de onda e faíscas douradas
+    window.sfx?.play("unlock");
+    M.animate(logo, { scale: [1.12, 0.84, 1.06, 1] }, { duration: 0.55, ease: [0.2, 0.9, 0.3, 1.2] });
+    M.animate(glow, { opacity: [1, 0], scale: [1, 2.2] }, { duration: 0.8, ease: "easeOut" });
+    M.animate(rings[0], { opacity: [0.95, 0], scale: [0.7, 2.6] }, { duration: 0.75, ease: [0.1, 0.8, 0.2, 1] });
+    M.animate(rings[1], { opacity: [0.6, 0], scale: [0.7, 3.6] }, { duration: 0.95, delay: 0.08, ease: [0.1, 0.8, 0.2, 1] });
+    sparks.innerHTML = "";
+    const n = 26;
+    for (let i = 0; i < n; i++) {
+      const sp = document.createElement("i");
+      if (i % 5 === 0) sp.className = "star";
+      sparks.appendChild(sp);
+      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.3;
+      const dist = 70 + Math.random() * 90;
+      M.animate(sp,
+        { x: [0, Math.cos(ang) * dist], y: [0, Math.sin(ang) * dist], opacity: [1, 1, 0], scale: [1.3, 0.2], rotate: [0, (Math.random() - 0.5) * 360] },
+        { duration: 0.7 + Math.random() * 0.35, ease: [0.05, 0.7, 0.2, 1] });
+    }
+    await wait(260);
+
+    // 3) o nome abre ao lado do ícone, letra por letra
+    M.animate(word, { maxWidth: [0, fullW + 4], opacity: [0, 1] }, { duration: 0.7, ease: [0.16, 1, 0.3, 1] });
+    M.animate(varL, { opacity: [0, 1], y: [34, 0], filter: ["blur(6px)", "blur(0px)"] }, { type: "spring", stiffness: 300, damping: 22, delay: M.stagger(0.06, { startDelay: 0.12 }) });
+    await M.animate(agL, { opacity: [0, 1], x: [-8, 0] }, { duration: 0.4, ease: "easeOut", delay: M.stagger(0.035, { startDelay: 0.35 }) });
+
+    // 4) aparece a barra de carregamento
+    M.animate(load, { opacity: [0, 1], y: [10, 0] }, { duration: 0.4, ease: "easeOut" });
+    await wait(150);
+  };
+
+  fx.splashProgress = function (splash, pct, text) {
+    const bar = splash.querySelector(".sp-bar i");
+    M.animate(bar, { width: `${pct}%` }, { duration: 0.5, ease: [0.16, 1, 0.3, 1] });
+    if (text) splash.querySelector(".sp-status").textContent = text;
+  };
+
+  fx.outro = async function (splash) {
+    fx.splashProgress(splash, 100, "Pronto");
+    await wait(380);
+    await M.animate(splash, { opacity: [1, 0], scale: [1, 1.06], filter: ["blur(0px)", "blur(12px)"] }, { duration: 0.5, ease: [0.4, 0, 0.2, 1] });
+    splash.classList.add("gone");
+    splash.style.filter = "";
+  };
+
   if (!on) {
     for (const k of Object.keys(fx)) if (typeof fx[k] === "function") fx[k] = k === "unlock" ? async () => {} : k === "panel" ? (el, open) => el.classList.toggle("open", open) : k === "tabPill" ? tabPillStatic : k === "countUp" ? (el, to, f) => el && (el.textContent = f(to)) : noop;
   } else {
     bindPress();
+  }
+
+  if (!on) {
+    fx.intro = async () => {};
+    fx.splashProgress = (splash, pct, text) => {
+      const bar = splash.querySelector(".sp-bar i");
+      bar.style.width = pct + "%";
+      if (text) splash.querySelector(".sp-status").textContent = text;
+      splash.querySelector(".sp-load").style.opacity = 1;
+    };
+    fx.outro = async (splash) => splash.classList.add("gone");
   }
 
   function tabPillStatic(nav, active) {

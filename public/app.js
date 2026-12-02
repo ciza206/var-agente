@@ -174,18 +174,36 @@ function startIsland() {
 
 /* ---------------- Login ---------------- */
 async function boot() {
+  const splash = $("#splash");
+  const firstTime = !splash.classList.contains("gone");
+  // A abertura roda junto com o carregamento real; a barra mostra o progresso.
+  const intro = firstTime ? fx.intro(splash) : Promise.resolve();
   const s = await api("/api/session");
-  if (!s.logged) return showLogin(s.hasPassword);
+  S.session = s;
+  if (firstTime) fx.splashProgress(splash, 35, "Conectando…");
+  if (!s.logged) {
+    if (firstTime) {
+      await intro;
+      await fx.outro(splash);
+    }
+    return showLogin();
+  }
   $("#login").classList.add("hide");
-  $("#app").classList.remove("hide");
   await loadBase();
+  if (firstTime) {
+    fx.splashProgress(splash, 80, "Carregando seus canais…");
+    await intro;
+  }
+  $("#app").classList.remove("hide");
   startIsland();
+  const out = firstTime ? fx.outro(splash) : null;
   route();
   if (window._fromLogin) fx.appIn($("#app"));
   window._fromLogin = false;
+  await out;
 }
 
-function showLogin(hasPassword = true) {
+function showLogin() {
   $("#app").classList.add("hide");
   $("#island").classList.add("hide");
   $("#islandPanel").classList.remove("open");
@@ -197,12 +215,12 @@ function showLogin(hasPassword = true) {
     <div class="lock-date" id="lockDate"></div>
     <form class="card" id="lf">
       <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><img class="logo" src="logo.svg" alt=""><span class="word">Var<b>Agente</b></span></div>
-      <h2>${hasPassword ? "Entrar" : "Crie sua senha"}</h2>
-      <p class="muted small">${hasPassword ? "Digite a senha de acesso." : "Primeiro acesso: escolha a senha que protege o seu Var Agente."}</p>
+      <h2>Entrar</h2>
+      <p class="muted small">Digite a senha de acesso.</p>
       <label>Senha</label>
-      <input type="password" name="password" autocomplete="${hasPassword ? "current-password" : "new-password"}" required minlength="${hasPassword ? 1 : 6}" />
+      <input type="password" name="password" autocomplete="current-password" required />
       <div style="height:12px"></div>
-      <button style="width:100%">${ic("lock")} ${hasPassword ? "Desbloquear" : "Criar senha e entrar"}</button>
+      <button style="width:100%">${ic("lock")} Desbloquear</button>
     </form>`;
   const tick = () => {
     const d = new Date();
@@ -219,7 +237,7 @@ function showLogin(hasPassword = true) {
     const password = e.target.password.value;
     await busy(e.submitter || $("#lf button"), async () => {
       try {
-        await api(hasPassword ? "/api/login" : "/api/setup", { body: { password } });
+        await api("/api/login", { body: { password } });
       } catch (err) {
         fx.shake($("#lf"));
         throw err;
@@ -788,6 +806,63 @@ const KEY_HELP = {
   PUBLIC_URL: `O endereço onde o site está publicado. Usado no login do Google.`,
 };
 
+/* Proteção por senha (opcional). Sem senha, quem tiver o endereço do site consegue usar. */
+function pwCard() {
+  const ss = S.session || {};
+  if (ss.passwordFromEnv) return `<div class="card"><h2>Senha</h2><p class="muted small">A senha está definida no servidor (variável APP_PASSWORD).</p><button type="button" class="ghost" id="logout">${ic("logout")} Sair</button></div>`;
+  if (!ss.hasPassword)
+    return `<form class="card" id="pw">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Senha de acesso</h2><span class="badge">desligada</span></div>
+      <p class="muted small" style="margin-top:8px">O site abre direto, sem senha. Quando ele estiver na internet, qualquer pessoa com o endereço consegue entrar, gastar seus créditos e postar nos seus canais. Recomendo ligar a senha depois de publicar.</p>
+      <div class="grid cols-2"><div><label>Criar senha</label><input type="password" name="next" autocomplete="new-password" minlength="6" required placeholder="mínimo 6 caracteres"></div></div>
+      <div style="height:12px"></div>
+      <button>${ic("lock")} Ligar senha</button>
+    </form>`;
+  return `<form class="card" id="pw">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Senha de acesso</h2><span class="badge ok">ligada</span></div>
+      <div class="grid cols-2" style="margin-top:12px">
+        <div><label>Senha atual</label><input type="password" name="current" autocomplete="current-password" required></div>
+        <div><label>Nova senha (para trocar)</label><input type="password" name="next" autocomplete="new-password" minlength="6"></div>
+      </div>
+      <div style="height:12px"></div>
+      <div class="row"><button>Trocar senha</button><button type="button" class="ghost" id="pwOff">Desligar senha</button><button type="button" class="ghost" id="logout">${ic("logout")} Sair</button></div>
+    </form>`;
+}
+
+function bindPwCard() {
+  const f = $("#pw");
+  const refresh = async () => {
+    S.session = await api("/api/session");
+    pageConfig();
+  };
+  if (f)
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      busy(e.submitter, async () => {
+        if (!f.next.value) throw new Error("Escreva a nova senha.");
+        await api("/api/password", { body: { current: f.current?.value || "", next: f.next.value } });
+        toast(S.session?.hasPassword ? "Senha trocada." : "Senha ligada. Ela será pedida nos outros aparelhos.");
+        await refresh();
+      });
+    };
+  const off = $("#pwOff");
+  if (off)
+    off.onclick = () =>
+      busy(off, async () => {
+        if (!f.current.value) throw new Error("Digite a senha atual para desligar.");
+        await api("/api/password/remove", { body: { current: f.current.value } });
+        toast("Senha desligada. O site abre direto.");
+        await refresh();
+      });
+  const lo = $("#logout");
+  if (lo)
+    lo.onclick = async () => {
+      await api("/api/logout", { body: {} });
+      location.hash = "";
+      boot();
+    };
+}
+
 function pageConfig() {
   const st = S.status;
   view.innerHTML = `
@@ -807,15 +882,7 @@ function pageConfig() {
       <div class="notice small" style="margin-top:14px">No Google Cloud, em "URIs de redirecionamento autorizados", coloque exatamente:<br><b class="mono">${esc(st.redirectUri)}</b></div>
       <button>Salvar chaves</button>
     </form>
-    <form class="card" id="pw">
-      <h2>Trocar senha</h2>
-      <div class="grid cols-2" style="margin-top:10px">
-        <div><label>Senha atual</label><input type="password" name="current" autocomplete="current-password" required></div>
-        <div><label>Nova senha</label><input type="password" name="next" autocomplete="new-password" minlength="6" required></div>
-      </div>
-      <div style="height:12px"></div>
-      <div class="row"><button>Trocar senha</button><button type="button" class="ghost" id="logout">${ic("logout")} Sair</button></div>
-    </form>
+    ${pwCard()}
     <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Sons</h2><p class="muted small" style="margin:0">Efeitos ao tocar, concluir e quando um vídeo fica pronto. No iPhone, a chave de silencioso desliga os sons.</p></div>
       <label class="switch"><input type="checkbox" id="sfxToggle" ${window.sfx?.enabled() ? "checked" : ""}><span></span></label></div></div>
     <div class="card"><h2>Papel de parede</h2><p class="muted small">Escolha as cores do fundo neste aparelho.</p>
@@ -839,19 +906,7 @@ function pageConfig() {
       pageConfig();
     });
   };
-  $("#pw").onsubmit = (e) => {
-    e.preventDefault();
-    busy(e.submitter, async () => {
-      await api("/api/password", { body: { current: e.target.current.value, next: e.target.next.value } });
-      toast("Senha trocada.");
-      e.target.reset();
-    });
-  };
-  $("#logout").onclick = async () => {
-    await api("/api/logout", { body: {} });
-    location.hash = "";
-    boot();
-  };
+  bindPwCard();
 }
 
 boot().catch((e) => toast(e.message, true));

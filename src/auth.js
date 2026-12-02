@@ -16,6 +16,14 @@ export function hasPassword() {
   return Boolean(process.env.APP_PASSWORD || config.get("PASSWORD_HASH"));
 }
 
+export function passwordFromEnv() {
+  return Boolean(process.env.APP_PASSWORD);
+}
+
+export function clearPassword() {
+  config.set({ PASSWORD_SALT: "", PASSWORD_HASH: "" });
+}
+
 export function setPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
   config.set({ PASSWORD_SALT: salt, PASSWORD_HASH: hash(password, salt) });
@@ -43,8 +51,10 @@ function readCookie(req) {
 }
 
 export function isLogged(req) {
+  // Sem senha configurada o site fica aberto (o dono pode ligar uma senha em Config).
+  if (!hasPassword()) return true;
   const c = readCookie(req);
-  if (!c || !hasPassword()) return false;
+  if (!c) return false;
   const t = token();
   return c.length === t.length && crypto.timingSafeEqual(Buffer.from(c), Buffer.from(t));
 }
