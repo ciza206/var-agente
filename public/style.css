@@ -586,3 +586,56 @@ body.touring #helpBtn { opacity: 0; pointer-events: none; }
 .sched > span b { color: var(--text); }
 .sched input { flex: 1 1 180px; width: auto; }
 @media (max-width: 860px) { .vbar { flex-direction: column; align-items: stretch; } .quota { justify-content: center; } }
+
+/* ---------- Postagens: linha do tempo ---------- */
+.ptimeline { display: grid; gap: 18px; }
+.psec-h { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 8px; }
+.psec-h h3 { font-family: var(--serif); font-weight: 400; font-size: 22px; margin: 0; }
+.psec-h span { font-size: 12px; color: var(--gold); font-weight: 700; }
+.plist { display: grid; gap: 8px; }
+.prow { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 96px minmax(0,1fr) auto; gap: 14px; align-items: center;
+  padding: 10px; border-radius: 20px; background: rgba(255,255,255,.035); border: 1px solid var(--hair); transition: background .2s, border-color .2s; }
+.prow:hover { background: rgba(214,183,122,.06); border-color: rgba(214,183,122,.35); }
+.prow:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pthumb { width: 96px; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: #0c0c0d; display: grid; place-items: center; }
+.pthumb img { width: 100%; height: 100%; object-fit: cover; }
+.pthumb-ph { color: var(--muted); display: grid; place-items: center; }
+.ring { width: 34px; height: 34px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 3; stroke: rgba(255,255,255,.12); }
+.ring circle + circle { stroke: var(--gold); stroke-linecap: round; transition: stroke-dasharray .6s; }
+.pmain { min-width: 0; display: grid; gap: 4px; }
+.ptitle { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.psub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pnote { font-size: 12px; color: var(--warn); display: flex; gap: 5px; align-items: center; }
+.pnote svg { width: 13px; height: 13px; }
+.pchip { font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--stroke); color: var(--muted); white-space: nowrap; }
+.pchip.gold { color: var(--gold-hi); border-color: rgba(214,183,122,.5); }
+.pchip.ok { color: var(--ok); border-color: rgba(127,216,164,.4); }
+.pchip.err { color: var(--danger); border-color: rgba(239,138,138,.4); }
+.pchip.busy { color: var(--text); }
+/* trilha de etapas */
+.ptrack { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 2px; max-width: 260px; }
+.ptrack span i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); }
+.ptrack span.done i { background: rgba(214,183,122,.55); }
+.ptrack span.now i { background: var(--gold); box-shadow: 0 0 8px rgba(214,183,122,.7); animation: trackGlow 1.6s ease-in-out infinite; }
+@keyframes trackGlow { 50% { opacity: .55; } }
+.ptrack.big { max-width: none; margin: 14px 0 4px; }
+.ptrack.big span { display: grid; gap: 6px; }
+.ptrack.big b { font-size: 11px; font-weight: 600; color: var(--faint); }
+.ptrack.big span.done b, .ptrack.big span.now b { color: var(--text); }
+/* painel do vídeo */
+.post-sheet .hs-panel { width: min(480px, calc(100% - 32px)); }
+.ppv { margin: 14px auto 4px; max-width: 170px; border-radius: 16px; overflow: hidden; background: #000; aspect-ratio: 9/16; }
+.ppv.long { max-width: none; aspect-ratio: 16/9; }
+.ppv video { width: 100%; height: 100%; object-fit: cover; }
+.pwhen { margin-top: 14px; padding: 14px; border-radius: 18px; border: 1px solid var(--hair); background: rgba(214,183,122,.05); display: grid; gap: 8px; }
+.pwhen p { margin: 0; font-size: 14px; }
+.tchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tchip { min-height: 36px; padding: 6px 12px; font-size: 13px; background: transparent !important; color: var(--text) !important; border: 1px solid var(--stroke) !important; box-shadow: none !important; }
+.tchip.on { border-color: var(--gold) !important; background: rgba(214,183,122,.12) !important; color: var(--gold-hi) !important; }
+.pdet { margin-top: 12px; }
+@media (max-width: 860px) {
+  .prow { grid-template-columns: 78px minmax(0,1fr) auto; gap: 10px; padding: 8px; }
+  .pthumb { width: 78px; }
+  .pchip { padding: 4px 8px; font-size: 10.5px; }
+}

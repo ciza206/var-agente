@@ -94,18 +94,17 @@
       ],
     },
     videos: {
-      title: "Vídeos e upload",
-      about: "Todos os vídeos feitos ficam aqui. Os que estão com postagem automática vão para o YouTube sozinhos. Se você quiser, pode assistir e ajustar antes.",
+      title: "Postagens",
+      about: "A linha do tempo dos seus vídeos: o que está sendo criado, o que vai ao ar e quando, e o que já está no ar. Os vídeos com postagem automática sobem sozinhos.",
       how: [
-        "Assista ao vídeo, se quiser conferir.",
-        "Ajuste título, descrição ou tags, se achar necessário.",
-        "A capa já vem pronta. Dá para mudar o texto, pedir uma nova à IA ou enviar a sua.",
-        "Para postar na mão: escolha o canal e a data e toque em Upload.",
+        "Cada vídeo mostra em que etapa está: Criando → Pronto → Agendado → No ar.",
+        "Toque num vídeo para assistir, ajustar textos ou capa, ou mudar o horário.",
+        "Para postar um vídeo pronto: toque nele, escolha \"Agora\" ou um horário e toque em Postar.",
       ],
-      tip: "Dar uma olhada antes de postar ajuda a manter a qualidade e evita a regra de conteúdo repetitivo do YouTube.",
+      tip: "O YouTube deixa enviar uns 6 vídeos por dia somando os canais. Se passar disso, o vídeo continua agendado e sobe sozinho quando o limite renovar.",
       steps: [
-        { sel: "#vlist .video", title: "Seus vídeos", text: "Cada cartão é um vídeo. Os em produção mostram o andamento; os prontos têm o player.", optional: true },
-        { sel: "details.capa", title: "A capa", text: "Feita automaticamente. Se quiser, troque o texto, peça outra imagem à IA ou envie a sua.", optional: true },
+        { sel: "#vlist .prow", title: "A linha do tempo", text: "Os vídeos aparecem na ordem em que vão ao ar. A trilha mostra a etapa de cada um. Toque para abrir.", optional: true },
+        { sel: "#quota", title: "Envios de hoje", text: "Quantos vídeos já foram enviados ao YouTube hoje. Passou do limite? O vídeo sobe sozinho quando renovar.", optional: true },
       ],
     },
     painel: {

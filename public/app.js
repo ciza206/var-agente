@@ -690,6 +690,32 @@ function scheduleRow(v) {
   return "";
 }
 
+function capaBlock(v) {
+  return `
+        <details class="capa"><summary>Capa · ${v.customThumb ? "enviada por você" : v.aiThumb ? "criada por IA" : "automática"}</summary>
+          <div class="capa-box">
+            <img src="${v.files?.thumb}" alt="Capa do vídeo" loading="lazy">
+            <div class="capa-side">
+              <p class="small muted" style="margin:0">A capa já está pronta. Se quiser, mude o texto ou troque a imagem.</p>
+              <label style="margin-top:2px">Texto da capa</label>
+              <div class="row"><input class="grow" data-capa-text value="${esc(v.thumbnailText || "")}" placeholder="ex: ELE SUMIU">
+                <label class="check small" style="margin:0"><input type="checkbox" data-capa-overlay ${S.status.settings?.COVER_TEXT === "off" ? "" : "checked"}> escrever</label></div>
+              <div class="row">
+                ${S.status.imageAI ? `<button class="sm" data-act="aithumb">${ic("bolt")} Nova imagem com IA</button>` : ""}
+                <button class="sm ghost" data-act="retext" ${v.customThumb || v.aiThumb ? "" : "disabled"}>Aplicar texto</button>
+                <label class="btn sm ghost" style="margin:0;cursor:pointer">${ic("upload")} Enviar minha imagem<input type="file" accept="image/*" data-capa-file hidden></label>
+              </div>
+              ${v.thumbnailPrompt ? `<details><summary>Prefere criar a imagem você mesmo?</summary>
+                <p class="small muted" style="margin:6px 0">Use este pedido em qualquer gerador de imagem (Gemini, ChatGPT, Midjourney…) e envie o resultado acima.</p>
+                <p class="small prompt-text" style="margin:0 0 8px">${esc(v.thumbnailPrompt)}</p>
+                <button class="sm ghost" data-act="copyprompt">${ic("note")} Copiar pedido</button></details>` : ""}
+              ${v.thumbError ? `<p class="small" style="color:var(--danger);margin:0">YouTube: ${esc(v.thumbError)}</p>` : ""}
+            </div>
+          </div>
+        </details>
+`;
+}
+
 function videoCard(v) {
   const long = v.format === "long";
   const pv = v.files ? `<video src="${v.files.video}" poster="${v.files.thumb}" controls preload="none" playsinline></video>` : v.status === "erro" ? "falhou" : "produzindo…";
@@ -715,27 +741,7 @@ function videoCard(v) {
           <label>Descrição</label><textarea data-f="description">${esc(v.description)}</textarea>
           <label style="margin-top:8px">Tags (separadas por vírgula)</label><input data-f="tags" value="${esc((v.tags || []).join(", "))}">
         </details>
-        <details class="capa"><summary>Capa · ${v.customThumb ? "enviada por você" : v.aiThumb ? "criada por IA" : "automática"}</summary>
-          <div class="capa-box">
-            <img src="${v.files?.thumb}" alt="Capa do vídeo" loading="lazy">
-            <div class="capa-side">
-              <p class="small muted" style="margin:0">A capa já está pronta. Se quiser, mude o texto ou troque a imagem.</p>
-              <label style="margin-top:2px">Texto da capa</label>
-              <div class="row"><input class="grow" data-capa-text value="${esc(v.thumbnailText || "")}" placeholder="ex: ELE SUMIU">
-                <label class="check small" style="margin:0"><input type="checkbox" data-capa-overlay ${S.status.settings?.COVER_TEXT === "off" ? "" : "checked"}> escrever</label></div>
-              <div class="row">
-                ${S.status.imageAI ? `<button class="sm" data-act="aithumb">${ic("bolt")} Nova imagem com IA</button>` : ""}
-                <button class="sm ghost" data-act="retext" ${v.customThumb || v.aiThumb ? "" : "disabled"}>Aplicar texto</button>
-                <label class="btn sm ghost" style="margin:0;cursor:pointer">${ic("upload")} Enviar minha imagem<input type="file" accept="image/*" data-capa-file hidden></label>
-              </div>
-              ${v.thumbnailPrompt ? `<details><summary>Prefere criar a imagem você mesmo?</summary>
-                <p class="small muted" style="margin:6px 0">Use este pedido em qualquer gerador de imagem (Gemini, ChatGPT, Midjourney…) e envie o resultado acima.</p>
-                <p class="small prompt-text" style="margin:0 0 8px">${esc(v.thumbnailPrompt)}</p>
-                <button class="sm ghost" data-act="copyprompt">${ic("note")} Copiar pedido</button></details>` : ""}
-              ${v.thumbError ? `<p class="small" style="color:var(--danger);margin:0">YouTube: ${esc(v.thumbError)}</p>` : ""}
-            </div>
-          </div>
-        </details>
+        ${capaBlock(v)}
         <div style="height:10px"></div>
         <div class="row">
           <button class="sm ghost" data-act="save">${ic("edit")} Salvar textos</button>
@@ -763,65 +769,236 @@ function videoCard(v) {
   </div>`;
 }
 
-const VTABS = [
-  ["producao", "Produção", (v) => v.status !== "pronto"],
-  ["fila", "Fila de upload", (v) => v.status === "pronto" && !v.upload],
-  ["agendados", "Agendados", (v) => v.upload?.publishAt && new Date(v.upload.publishAt) > new Date()],
-  ["publicados", "Publicados", (v) => v.upload && !(v.upload.publishAt && new Date(v.upload.publishAt) > new Date())],
-];
+/* ---------------- Postagens: linha do tempo ----------------
+   Uma lista só, por ordem de quando vai ao ar. Cada vídeo tem uma trilha:
+   Criando → Pronto → Agendado → No ar. Tocar num vídeo abre o painel dele. */
+const STAGES = ["Criando", "Pronto", "Agendado", "No ar"];
 const toLocalInput = (iso) => {
   if (!iso) return "";
   const d = new Date(iso);
   return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 };
-function quotaPill(q) {
-  if (!q) return "";
-  const dots = Array.from({ length: Math.min(q.limit, 12) }, (_, i) => `<i class="${i < q.used ? "on" : ""}"></i>`).join("");
-  const reset = new Date(q.resetAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  return `<div class="quota" title="Limite diário de envios do YouTube, somando todos os canais"><span class="qdots">${dots}</span><b>${q.used}/${q.limit}</b><span class="muted">hoje · zera às ${reset}</span></div>`;
+const hhmm = (d) => new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+function dayLabel(d) {
+  const x = new Date(d), t = new Date();
+  const k = (z) => new Date(z.getFullYear(), z.getMonth(), z.getDate()).getTime();
+  const diff = Math.round((k(x) - k(t)) / 864e5);
+  if (diff === 0) return "Hoje";
+  if (diff === 1) return "Amanhã";
+  if (diff === -1) return "Ontem";
+  const s = x.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const chOf = (id) => S.channels.find((c) => c.id === id);
+const moldeChannel = (v) => {
+  const m = S.moldes.find((x) => x.id === v.moldeId);
+  return m?.channelId || m?.autopilot?.channelId || "";
+};
+
+/** Em que etapa o vídeo está e quando vai ao ar. */
+function stageOf(v, q) {
+  if (v.status === "erro") return { stage: 0, group: "atencao", chip: "Deu erro", tone: "err" };
+  if (v.status !== "pronto") return { stage: 0, group: "criando", chip: `${v.progress || 0}%`, when: v.autoUpload?.publishAt || v.plannedFor || null, tone: "busy" };
+  if (v.upload) {
+    const future = v.upload.publishAt && new Date(v.upload.publishAt) > new Date();
+    return future
+      ? { stage: 2, group: "dia", when: v.upload.publishAt, chip: "Agendado", onYT: true, tone: "gold" }
+      : { stage: 3, group: "noar", when: v.upload.publishAt || v.upload.at, chip: "No ar", tone: "ok" };
+  }
+  const plan = v.uploadPending || v.autoUpload;
+  if (plan?.channelId) {
+    const note = v.uploadPending && q ? `Sobe às ${hhmm(q.resetAt)}, quando o limite diário do YouTube liberar.` : "";
+    return { stage: 2, group: plan.publishAt ? "dia" : "logo", when: plan.publishAt || null, chip: "Agendado", note, tone: "gold" };
+  }
+  return { stage: 1, group: "semhorario", chip: "Pronto", tone: "" };
 }
 
+const track = (stage, big) => `<div class="ptrack ${big ? "big" : ""}">${STAGES.map((n, i) => `<span class="${i < stage ? "done" : i === stage ? "now" : ""}"><i></i>${big ? `<b>${n}</b>` : ""}</span>`).join("")}</div>`;
+
+function postRow(v, st) {
+  const ch = chOf(st.onYT ? v.upload?.channelId : (v.uploadPending || v.autoUpload || v.upload)?.channelId || moldeChannel(v));
+  const thumb = v.files ? `<img src="${v.files.thumb}" alt="" loading="lazy">` : `<div class="pthumb-ph">${st.stage === 0 && st.group !== "atencao" ? `<svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="15" style="stroke-dasharray:${(v.progress || 0) * 0.942} 100"/></svg>` : ic("film")}</div>`;
+  const when = st.when ? (st.group === "dia" || st.group === "criando" ? hhmm(st.when) : `${dayLabel(st.when)} ${hhmm(st.when)}`) : st.group === "logo" ? "assim que possível" : "";
+  const sub = st.group === "criando" ? esc(v.step || "Na fila") : st.group === "atencao" ? esc(v.error || "Toque para ver") : [ch ? esc(ch.title) : esc(v.moldeName), when].filter(Boolean).join(" · ");
+  return `<button class="prow" data-open="${v.id}">
+    <div class="pthumb">${thumb}</div>
+    <div class="pmain">
+      <div class="ptitle">${esc(v.title || v.idea?.title || "Vídeo")}</div>
+      <div class="psub">${sub}</div>
+      ${track(st.stage)}
+      ${st.note ? `<div class="pnote">${ic("clock")} ${esc(st.note)}</div>` : ""}
+    </div>
+    <span class="pchip ${st.tone}">${st.chip}</span>
+  </button>`;
+}
+
+let lastPostSig = "";
+const prevGroup = new Map();
 async function pageVideos() {
-  S.vtab = S.vtab || "producao";
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1>Vídeos e <em>upload</em></h1><p class="muted">Acompanhe a produção, a fila de envio e o que já está agendado. O que tem postagem automática sobe sozinho.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1><em>Postagens</em></h1><p class="muted">Tudo o que está sendo criado, o que vai ao ar e quando. Toque num vídeo para ver, ajustar ou mudar o horário.</p></div>
       <a class="btn" href="#produzir">${ic("plus")} Produzir mais</a></div>
-    <div class="vbar"><div class="vtabs" id="vtabs">${VTABS.map(([k, label]) => `<button class="vtab ${S.vtab === k ? "on" : ""}" data-vtab="${k}">${label} <span>0</span></button>`).join("")}</div><div id="quota"></div></div>
-    <div id="vlist" class="videos"><div class="empty">Carregando…</div></div>`;
-  view.querySelectorAll("[data-vtab]").forEach((b) => (b.onclick = () => {
-    S.vtab = b.dataset.vtab;
-    view.querySelectorAll("[data-vtab]").forEach((x) => x.classList.toggle("on", x === b));
-    renderVideos(true);
-  }));
+    <div id="quota"></div>
+    <div id="vlist" class="ptimeline"><div class="empty">Carregando…</div></div>`;
+  lastPostSig = "";
   await renderVideos(true);
   pollTimer = setInterval(() => renderVideos(false), 4000);
 }
 
-let lastVideosSig = "";
 async function renderVideos(force) {
   const el = $("#vlist");
   if (!el) return;
   const [all, q] = await Promise.all([api("/api/videos"), api("/api/quota").catch(() => null)]);
-  if ($("#quota")) $("#quota").innerHTML = quotaPill(q);
-  const tab = VTABS.find((t) => t[0] === S.vtab) || VTABS[0];
-  view.querySelectorAll("[data-vtab]").forEach((b) => (b.querySelector("span").textContent = all.filter(VTABS.find((t) => t[0] === b.dataset.vtab)[2]).length));
-  const vids = all.filter(tab[2]);
-  const sig = S.vtab + JSON.stringify(vids.map((v) => [v.id, v.status, v.progress, v.step, !!v.upload, v.uploadError, v.upload?.publishAt, v.autoUpload?.publishAt, !!v.uploadPending]));
-  // Não re-desenha se nada mudou (para não apagar o que o usuário está digitando).
-  if (!force && sig === lastVideosSig) return;
-  if (!force && el.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
-  lastVideosSig = sig;
-  const EMPTY = {
-    producao: `Nada sendo produzido agora. Vá em <a href="#produzir">Produzir</a> ou ligue o piloto automático no molde.`,
-    fila: "Nenhum vídeo esperando envio.",
-    agendados: "Nenhum vídeo agendado no YouTube.",
-    publicados: "Nenhum vídeo publicado ainda.",
+  S.quota = q;
+  if ($("#quota") && q) {
+    const dots = Array.from({ length: Math.min(q.limit, 12) }, (_, i) => `<i class="${i < q.used ? "on" : ""}"></i>`).join("");
+    $("#quota").innerHTML = `<div class="quota"><span class="qdots">${dots}</span><span>Hoje: <b>${q.used}</b> de ${q.limit} envios ao YouTube</span><span class="muted">· renova às ${hhmm(q.resetAt)}</span></div>`;
+  }
+  const items = all.map((v) => ({ v, st: stageOf(v, q) }));
+  const sig = JSON.stringify(items.map(({ v, st }) => [v.id, st.group, st.chip, st.when, v.step, v.thumbVersion]));
+  if (!force && sig === lastPostSig) return;
+  lastPostSig = sig;
+
+  const sections = [];
+  const add = (key, title, list, hint) => list.length && sections.push({ key, title, list, hint });
+  add("atencao", "Precisa de atenção", items.filter((x) => x.st.group === "atencao"));
+  add("criando", "Criando agora", items.filter((x) => x.st.group === "criando"));
+  add("logo", "Vai ao ar assim que possível", items.filter((x) => x.st.group === "logo"));
+  const byDay = items.filter((x) => x.st.group === "dia").sort((a, b) => new Date(a.st.when) - new Date(b.st.when));
+  const days = [...new Set(byDay.map((x) => dayLabel(x.st.when)))];
+  for (const d of days) add("dia-" + d, d, byDay.filter((x) => dayLabel(x.st.when) === d));
+  add("semhorario", "Prontos, sem horário", items.filter((x) => x.st.group === "semhorario"), "Toque para postar agora ou escolher um horário.");
+  add("noar", "No ar", items.filter((x) => x.st.group === "noar").sort((a, b) => new Date(b.st.when) - new Date(a.st.when)).slice(0, 20));
+
+  el.innerHTML = sections.length
+    ? sections.map((s) => `<section class="psec" data-sec="${s.key}"><div class="psec-h"><h3>${s.title}</h3><span>${s.list.length}</span></div>${s.hint ? `<p class="small muted" style="margin:-4px 0 8px">${s.hint}</p>` : ""}<div class="plist">${s.list.map(({ v, st }) => postRow(v, st)).join("")}</div></section>`).join("")
+    : `<div class="empty">Nenhum vídeo ainda. Ligue o piloto automático num molde ou vá em <a href="#produzir">Produzir</a>.</div>`;
+
+  if (force) fx.list(el.querySelectorAll(".prow"));
+  // vídeo que mudou de etapa dá um "pulo" para chamar atenção
+  for (const { v, st } of items) {
+    const before = prevGroup.get(v.id);
+    if (before && before !== st.group) {
+      fx.pop(el.querySelector(`[data-open="${v.id}"]`));
+      if (st.group === "noar") window.sfx?.play("upload");
+    }
+    prevGroup.set(v.id, st.group);
+  }
+  el.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openPost(b.dataset.open)));
+}
+
+/* ---------- Painel do vídeo ---------- */
+function nextSlots(v) {
+  const m = S.moldes.find((x) => x.id === v.moldeId);
+  const times = m?.autopilot?.times?.length ? m.autopilot.times : ["12:00", "18:00", "21:00"];
+  const out = [];
+  for (let d = 0; d < 3 && out.length < 3; d++) {
+    for (const t of times) {
+      const [h, mi] = t.split(":").map(Number);
+      const x = new Date();
+      x.setDate(x.getDate() + d);
+      x.setHours(h, mi, 0, 0);
+      if (x.getTime() > Date.now() + 20 * 60e3 && out.length < 3) out.push(x);
+    }
+  }
+  return out;
+}
+
+function whenBlock(v, st) {
+  const chs = S.channels;
+  const defCh = (v.uploadPending || v.autoUpload)?.channelId || moldeChannel(v);
+  const chips = `<div class="tchips">
+      <button type="button" class="tchip" data-when="now">${ic("upload")} Agora</button>
+      ${nextSlots(v).map((d) => `<button type="button" class="tchip" data-when="${d.toISOString()}">${dayLabel(d)} ${hhmm(d)}</button>`).join("")}
+      <button type="button" class="tchip" data-when="custom">Outro horário…</button>
+    </div>
+    <input type="datetime-local" class="tcustom hide" value="${toLocalInput(st.when)}">`;
+  if (st.stage === 3)
+    return `<div class="pwhen"><p>No ar desde <b>${dayLabel(st.when)} ${hhmm(st.when)}</b> em <b>${esc(chOf(v.upload.channelId)?.title || "")}</b>.</p>
+      ${v.upload.url ? `<a class="btn sm" href="${esc(v.upload.url)}" target="_blank" rel="noopener">Abrir no YouTube</a>` : ""}</div>`;
+  if (st.stage === 0) return `<div class="pwhen"><p>${st.group === "atencao" ? "Algo deu errado ao criar este vídeo." : `Sendo criado: <b>${esc(v.step || "na fila")}</b>.`}${st.when ? ` Vai ao ar ${dayLabel(st.when).toLowerCase()} às ${hhmm(st.when)}.` : ""}</p></div>`;
+  if (!chs.length) return `<div class="pwhen"><p>Para postar, conecte um canal no <a href="#painel">Painel</a>.</p></div>`;
+  const head = st.stage === 2
+    ? `<p>${st.onYT ? "Agendado no YouTube" : "Vai ao ar"} ${st.when ? `<b>${dayLabel(st.when).toLowerCase()} às ${hhmm(st.when)}</b>` : "<b>assim que possível</b>"} em <b>${esc(chOf(st.onYT ? v.upload.channelId : (v.uploadPending || v.autoUpload).channelId)?.title || "")}</b>.</p>${st.note ? `<p class="small muted">${esc(st.note)}</p>` : ""}<label>Mudar para</label>`
+    : `<label>Canal</label><select data-pch>${chs.map((c) => `<option value="${c.id}" ${c.id === defCh ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select><label style="margin-top:10px">Quando vai ao ar</label>`;
+  const foot = st.stage === 2
+    ? `<div class="row"><button class="sm" data-act="pwhen">Salvar horário</button>${!st.onYT ? `<button class="sm ghost" data-act="unqueue">Cancelar postagem</button>` : ""}</div>`
+    : `<button data-act="pwhen" style="width:100%">${ic("upload")} Postar</button>`;
+  return `<div class="pwhen">${head}${chips}${foot}</div>`;
+}
+
+let postSheet = null;
+async function openPost(id) {
+  const [v] = await Promise.all([api(`/api/videos/${id}`)]);
+  const st = stageOf(v, S.quota);
+  postSheet?.remove();
+  const sh = document.createElement("div");
+  sh.className = "help-sheet post-sheet";
+  sh.innerHTML = `<div class="hs-bg"></div>
+    <div class="hs-panel glass" data-id="${v.id}">
+      <div class="hs-grab"></div>
+      <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap">
+        <div style="min-width:0"><div class="eyebrow">${esc(v.moldeName || "")}</div><h2 style="margin:4px 0 0">${esc(v.title || v.idea?.title || "Vídeo")}</h2></div>
+        <button class="icon-btn ghost hs-x" aria-label="Fechar">${ic("plus").replace("<svg", '<svg style="transform:rotate(45deg)"')}</button>
+      </div>
+      ${track(st.stage, true)}
+      ${whenBlock(v, st)}
+      ${v.files ? `<div class="ppv ${v.format === "long" ? "long" : ""}"><video src="${v.files.video}" poster="${v.files.thumb}" controls playsinline preload="none"></video></div>` : ""}
+      ${v.status === "pronto" ? `
+        <details class="pdet"><summary>Título, descrição e tags</summary>
+          <label style="margin-top:8px">Título</label><input data-f="title" value="${esc(v.title)}">
+          <label style="margin-top:8px">Descrição</label><textarea data-f="description">${esc(v.description)}</textarea>
+          <label style="margin-top:8px">Tags (separadas por vírgula)</label><input data-f="tags" value="${esc((v.tags || []).join(", "))}">
+          <button class="sm ghost" data-act="save" style="margin-top:10px">${ic("edit")} Salvar textos</button>
+        </details>
+        ${capaBlock(v)}
+        <div class="row" style="margin-top:12px"><a class="btn sm ghost" href="${v.files?.video}" download="video.mp4">${ic("download")} Baixar vídeo</a><button class="sm danger" data-act="delete">${ic("trash")} Apagar</button></div>` : `
+        <div class="row" style="margin-top:12px">${v.status === "erro" ? `<button class="sm" data-act="retry">${ic("refresh")} Tentar de novo</button>` : ""}<button class="sm danger" data-act="delete">${ic("trash")} Apagar</button></div>
+        <details class="pdet"><summary>Registro</summary><div class="log">${esc((v.log || []).join("\n"))}</div></details>`}
+    </div>`;
+  document.body.appendChild(sh);
+  postSheet = sh;
+  const panel = $(".hs-panel", sh);
+  window.sfx?.play("open");
+  const mobile = innerWidth <= 860;
+  M_anim(panel, mobile ? { y: ["100%", "0%"] } : { opacity: [0, 1], x: [40, 0] });
+  M_anim($(".hs-bg", sh), { opacity: [0, 1] }, { duration: 0.2 });
+  const close = async () => {
+    window.sfx?.play("close");
+    await M_anim(panel, mobile ? { y: "100%" } : { opacity: 0, x: 40 }, { duration: 0.22, ease: "easeIn" });
+    sh.remove();
+    if (postSheet === sh) postSheet = null;
   };
-  el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">${EMPTY[S.vtab]}</div>`;
-  if (force) fx.list(el.children);
-  animateBars(el, vids);
-  // Enviar a imagem da capa
-  el.querySelectorAll("[data-capa-file]").forEach((inp) => {
+  $(".hs-bg", sh).onclick = close;
+  $(".hs-x", sh).onclick = close;
+
+  // atalhos de horário
+  let chosen = null;
+  sh.querySelectorAll(".tchip").forEach((c) => (c.onclick = () => {
+    sh.querySelectorAll(".tchip").forEach((x) => x.classList.toggle("on", x === c));
+    chosen = c.dataset.when;
+    $(".tcustom", sh).classList.toggle("hide", chosen !== "custom");
+    if (chosen === "custom") $(".tcustom", sh).focus();
+  }));
+  bindVideoActions(sh, async () => {
+    await renderVideos(true);
+    if (document.body.contains(sh)) { sh.remove(); openPost(id); }
+  }, () => {
+    if (chosen === "custom") {
+      const val = $(".tcustom", sh).value;
+      if (!val) throw new Error("Escolha a data e a hora.");
+      return new Date(val).toISOString();
+    }
+    if (!chosen) throw new Error("Escolha quando vai ao ar.");
+    return chosen === "now" ? null : chosen;
+  });
+}
+const M_anim = (el, kf, opt = { type: "spring", stiffness: 320, damping: 32 }) =>
+  window.Motion && !matchMedia("(prefers-reduced-motion: reduce)").matches ? window.Motion.animate(el, kf, opt) : Promise.resolve();
+
+/* Ações do painel do vídeo (e dos cartões da produção). */
+function bindVideoActions(root, refresh, pickWhen) {
+  root.querySelectorAll("[data-capa-file]").forEach((inp) => {
     inp.onchange = async () => {
       const file = inp.files[0];
       if (!file) return;
@@ -835,20 +1012,34 @@ async function renderVideos(force) {
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.error || `Erro ${r.status}`);
         toast(data.pushed ? "Capa trocada aqui e no YouTube." : data.pushed === false ? "Capa trocada aqui; o YouTube recusou (veja o aviso)." : "Capa trocada.");
-        renderVideos(true);
+        refresh();
       } catch (e) {
         toast(e.message, true);
       }
     };
   });
-  el.querySelectorAll("[data-act]").forEach((b) => {
+  root.querySelectorAll("[data-act]").forEach((b) => {
     const card = b.closest("[data-id]");
     const id = card.dataset.id;
     b.onclick = () =>
       busy(b, async () => {
         const act = b.dataset.act;
-        if (act === "copyprompt") {
-          const v = (await api(`/api/videos/${id}`));
+        if (act === "pwhen") {
+          const when = pickWhen();
+          const v = await api(`/api/videos/${id}`);
+          const st = stageOf(v, S.quota);
+          if (st.onYT) {
+            if (!when) throw new Error("Esse vídeo já está no YouTube; escolha um horário no futuro.");
+            await api(`/api/videos/${id}/schedule`, { body: { publishAt: when } });
+            toast("Horário atualizado no YouTube.");
+          } else {
+            const channelId = card.querySelector("[data-pch]")?.value || (v.uploadPending || v.autoUpload)?.channelId || moldeChannel(v);
+            const r = await api(`/api/videos/${id}/upload`, { body: { channelId, publishAt: when } });
+            if (r.queued) toast(`Agendado. Sobe às ${hhmm(S.quota?.resetAt || Date.now())}, quando o limite do dia liberar.`);
+            else toast(when ? `Agendado para ${dayLabel(when).toLowerCase()} às ${hhmm(when)}.` : "Publicado no YouTube!", false, "upload");
+          }
+        } else if (act === "copyprompt") {
+          const v = await api(`/api/videos/${id}`);
           try {
             await navigator.clipboard.writeText(v.thumbnailPrompt);
             toast("Pedido copiado.");
@@ -856,61 +1047,34 @@ async function renderVideos(force) {
             const p = card.querySelector(".prompt-text");
             p?.closest("details")?.setAttribute("open", "");
             if (p) getSelection().selectAllChildren(p);
-            toast("Selecionei o prompt: toque em Copiar.");
+            toast("Selecionei o pedido: toque em Copiar.");
           }
           return;
-        }
-        if (act === "sched") {
-          const w = card.querySelector("[data-when]").value;
-          if (!w) throw new Error("Escolha a data e a hora.");
-          await api(`/api/videos/${id}/schedule`, { body: { publishAt: new Date(w).toISOString() } });
-          toast("Data atualizada.");
-          renderVideos(true);
-          return;
-        }
-        if (act === "unqueue") {
+        } else if (act === "unqueue") {
           await api(`/api/videos/${id}/unqueue`, { body: {} });
-          toast("Tirado da fila. Você pode enviar na mão quando quiser.");
-          renderVideos(true);
-          return;
-        }
-        if (act === "aithumb") {
+          toast("Postagem cancelada. O vídeo continua pronto.");
+        } else if (act === "aithumb" || act === "retext") {
           const text = card.querySelector("[data-capa-text]").value;
           const overlay = card.querySelector("[data-capa-overlay]").checked ? "1" : "0";
-          toast("Criando a imagem com IA…", false, "tap");
-          await api(`/api/videos/${id}/capa/ia?text=${encodeURIComponent(text)}&overlay=${overlay}`, { body: {} });
-          toast("Capa nova pronta.");
-          renderVideos(true);
-          return;
-        }
-        if (act === "retext") {
-          const text = card.querySelector("[data-capa-text]").value;
-          const overlay = card.querySelector("[data-capa-overlay]").checked ? "1" : "0";
-          await api(`/api/videos/${id}/capa?text=${encodeURIComponent(text)}&overlay=${overlay}`, { body: {} });
+          if (act === "aithumb") toast("Criando a imagem com IA…", false, "tap");
+          await api(`/api/videos/${id}/capa${act === "aithumb" ? "/ia" : ""}?text=${encodeURIComponent(text)}&overlay=${overlay}`, { body: {} });
           toast("Capa atualizada.");
-          renderVideos(true);
-          return;
-        }
-        if (act === "save") {
+        } else if (act === "save") {
           const body = {};
           card.querySelectorAll("[data-f]").forEach((i) => (body[i.dataset.f] = i.value));
           await api(`/api/videos/${id}`, { method: "PATCH", body });
           toast("Textos salvos.");
-        } else if (act === "upload") {
-          const body = {};
-          card.querySelectorAll("[data-f]").forEach((i) => (body[i.dataset.f] = i.value));
-          await api(`/api/videos/${id}`, { method: "PATCH", body });
-          const when = $("[data-u=when]", card).value;
-          const r = await api(`/api/videos/${id}/upload`, { body: { channelId: $("[data-u=channel]", card).value, publishAt: when ? new Date(when).toISOString() : null } });
-          if (r.queued) toast(r.message);
-          else toast(when ? "Agendado no YouTube!" : "Publicado no YouTube!", false, "upload");
+          return;
         } else if (act === "retry") {
           await api(`/api/videos/${id}/retry`, { body: {} });
         } else if (act === "delete") {
           if (!confirm("Apagar este vídeo?")) return;
           await api(`/api/videos/${id}`, { method: "DELETE" });
+          root.classList.contains("post-sheet") && root.remove();
+          renderVideos(true);
+          return;
         }
-        renderVideos(true);
+        refresh();
       });
   });
 }
