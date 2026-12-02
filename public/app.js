@@ -45,8 +45,11 @@ async function api(path, opts = {}) {
   });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/password")) {
-    showLogin();
-    throw new Error("Faça login.");
+    if (!window._relocking) {
+      window._relocking = true;
+      setTimeout(() => boot().finally(() => (window._relocking = false)));
+    }
+    throw new Error("Digite a senha para continuar.");
   }
   if (!r.ok) throw new Error(data.error || `Erro ${r.status}`);
   return data;
@@ -176,78 +179,72 @@ function startIsland() {
 async function boot() {
   const splash = $("#splash");
   const firstTime = !splash.classList.contains("gone");
-  // A abertura roda junto com o carregamento real; a barra mostra o progresso.
-  const intro = firstTime ? fx.intro(splash) : Promise.resolve();
   const s = await api("/api/session");
   S.session = s;
-  if (firstTime) fx.splashProgress(splash, 35, "Conectando…");
-  if (!s.logged) {
-    if (firstTime) {
-      await intro;
-      await fx.outro(splash);
-    }
-    return showLogin();
-  }
-  $("#login").classList.add("hide");
-  await loadBase();
   if (firstTime) {
-    fx.splashProgress(splash, 80, "Carregando seus canais…");
-    await intro;
+    // A abertura roda junto com o carregamento; com senha, termina no cadeado.
+    await fx.intro(splash, { showLoad: s.logged });
+  } else if (!s.logged) {
+    // Depois de "Sair": volta a tela travada sem repetir a abertura.
+    $("#app").classList.add("hide");
+    $("#island").classList.add("hide");
+    $("#islandPanel").classList.remove("open");
+    clearInterval(islandTimer);
+    fx.lockedState(splash);
   }
+  if (!s.logged) {
+    await unlock(splash);
+    window._fromLogin = true;
+    await fx.showLoad(splash);
+  }
+  fx.splashProgress(splash, 45, "Carregando seus canais…");
+  await loadBase();
+  fx.splashProgress(splash, 85, "Quase lá…");
   $("#app").classList.remove("hide");
   startIsland();
-  const out = firstTime ? fx.outro(splash) : null;
+  const out = splash.classList.contains("gone") ? null : fx.outro(splash);
   route();
-  if (window._fromLogin) fx.appIn($("#app"));
   window._fromLogin = false;
   await out;
 }
 
-function showLogin() {
-  $("#app").classList.add("hide");
-  $("#island").classList.add("hide");
-  $("#islandPanel").classList.remove("open");
-  clearInterval(islandTimer);
-  const box = $("#login");
-  box.classList.remove("hide");
-  box.innerHTML = `
-    <div class="lock-time" id="lockTime"></div>
-    <div class="lock-date" id="lockDate"></div>
-    <form class="card" id="lf">
-      <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><img class="logo" src="logo.svg" alt=""><span class="word">Var<b>Agente</b></span></div>
-      <h2>Entrar</h2>
-      <p class="muted small">Digite a senha de acesso.</p>
-      <label>Senha</label>
-      <input type="password" name="password" autocomplete="current-password" required />
-      <div style="height:12px"></div>
-      <button style="width:100%">${ic("lock")} Desbloquear</button>
-    </form>`;
-  const tick = () => {
-    const d = new Date();
-    if (!$("#lockTime")) return;
-    $("#lockTime").textContent = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    $("#lockDate").textContent = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-  };
-  tick();
-  fx.lockIn(box);
-  clearInterval(window._lockT);
-  window._lockT = setInterval(tick, 10000);
-  $("#lf").onsubmit = async (e) => {
-    e.preventDefault();
-    const password = e.target.password.value;
-    await busy(e.submitter || $("#lf button"), async () => {
-      try {
-        await api("/api/login", { body: { password } });
-      } catch (err) {
-        fx.shake($("#lf"));
-        throw err;
+/* Cadeado da abertura: espera a senha certa. */
+function unlock(splash) {
+  return new Promise(async (resolve) => {
+    const form = $("#spAuth");
+    const input = $("#spPass");
+    const msg = form.querySelector(".sp-msg");
+    input.value = "";
+    msg.textContent = "";
+    await fx.authIn(splash);
+    if (matchMedia("(hover: hover)").matches) input.focus(); // no celular, o teclado abre ao tocar
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector(".sp-go");
+      if (!input.value) {
+        msg.textContent = "Digite a senha.";
+        fx.authFail(splash);
+        window.sfx?.play("error");
+        return;
       }
-      window.sfx?.play("unlock");
-      await fx.unlock($("#login"));
-      window._fromLogin = true;
-      boot();
-    });
-  };
+      btn.disabled = true;
+      try {
+        await api("/api/login", { body: { password: input.value } });
+        msg.textContent = "";
+        window.sfx?.play("unlock");
+        await fx.authUnlock(splash);
+        form.onsubmit = null;
+        resolve();
+      } catch (err) {
+        msg.textContent = err.message;
+        input.value = "";
+        fx.authFail(splash);
+        window.sfx?.play("error");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
 }
 
 async function loadBase() {

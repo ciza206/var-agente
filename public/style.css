@@ -389,3 +389,25 @@ nav.tabs a.active { color: var(--accent-ink); }
   .sp-agente { font-size: 11px; }
   .sp-stage { gap: 12px; }
 }
+
+/* ---------- Senha dentro da abertura ---------- */
+.sp-auth { position: absolute; left: 0; right: 0; top: calc(50% + 74px); display: none; flex-direction: column; align-items: center; gap: 16px; padding: 0 16px; }
+.sp-auth.on { display: flex; }
+.sp-lock { width: 30px; height: 34px; overflow: visible; filter: drop-shadow(0 6px 16px rgba(214,183,122,.35)); }
+.sp-shackle { transform-box: fill-box; transform-origin: 85% 100%; }
+.sp-field { display: flex; align-items: center; gap: 6px; width: min(320px, 100%); padding: 6px 6px 6px 20px; border-radius: 999px;
+  background: rgba(255,255,255,.04); border: 1px solid var(--hair); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 20px 50px -20px rgba(0,0,0,.9); transition: border-color .2s, box-shadow .2s; }
+.sp-field:focus-within { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(214,183,122,.12), 0 20px 50px -20px rgba(0,0,0,.9); }
+.sp-field input { flex: 1; border: 0; background: transparent; padding: 10px 0; font-size: 16px; letter-spacing: .12em; color: var(--text); }
+.sp-field input:focus { outline: none; background: transparent; }
+.sp-field input::placeholder { letter-spacing: .04em; }
+.sp-go { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; flex: none; }
+.sp-go svg { width: 20px; height: 20px; }
+.sp-msg { min-height: 18px; font-size: 13px; color: var(--danger); }
+#splash.unlocked .sp-field { border-color: rgba(127,216,164,.5); }
+@media (max-width: 480px) { .sp-auth { top: calc(50% + 58px); } }
+/* Efeitos do estouro nunca bloqueiam o toque no campo de senha. */
+.sp-glow, .sp-ring, .sp-sparks, .sp-sparks i, .sp-load { pointer-events: none; }
+.sp-stage { position: relative; z-index: 1; }
+.sp-auth { z-index: 5; }

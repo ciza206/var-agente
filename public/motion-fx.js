@@ -152,7 +152,7 @@
   }
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  fx.intro = async function (splash) {
+  fx.intro = async function (splash, { showLoad = true } = {}) {
     const $ = (q) => splash.querySelector(q);
     const logo = $(".sp-logo"), glow = $(".sp-glow"), rings = splash.querySelectorAll(".sp-ring");
     const word = $(".sp-word"), load = $(".sp-load"), sparks = $(".sp-sparks");
@@ -190,10 +190,68 @@
     M.animate(varL, { opacity: [0, 1], y: [34, 0], filter: ["blur(6px)", "blur(0px)"] }, { type: "spring", stiffness: 300, damping: 22, delay: M.stagger(0.06, { startDelay: 0.12 }) });
     await M.animate(agL, { opacity: [0, 1], x: [-8, 0] }, { duration: 0.4, ease: "easeOut", delay: M.stagger(0.035, { startDelay: 0.35 }) });
 
-    // 4) aparece a barra de carregamento
-    M.animate(load, { opacity: [0, 1], y: [10, 0] }, { duration: 0.4, ease: "easeOut" });
-    await wait(150);
+    // 4) aparece a barra de carregamento (ou, se tiver senha, o cadeado — ver authIn)
+    if (showLoad) {
+      M.animate(load, { opacity: [0, 1], y: [10, 0] }, { duration: 0.4, ease: "easeOut" });
+      await wait(150);
+    }
   };
+
+  fx.showLoad = async function (splash) {
+    await M.animate(splash.querySelector(".sp-load"), { opacity: [0, 1], y: [10, 0] }, { duration: 0.4, ease: "easeOut" });
+  };
+
+  // Tela travada sem repetir a abertura (ex.: depois de "Sair").
+  fx.lockedState = function (splash) {
+    splash.classList.remove("gone");
+    splash.style.opacity = "";
+    splash.style.transform = "";
+    const word = splash.querySelector(".sp-word");
+    // limpa o que sobrou da saída (desfoque e zoom) antes de mostrar de novo
+    M.animate(splash, { opacity: [0, 1], scale: [1.04, 1], filter: ["blur(8px)", "blur(0px)"] }, { duration: 0.4, ease: [0.16, 1, 0.3, 1] }).then(() => (splash.style.filter = ""));
+    M.animate(word, { maxWidth: "none", opacity: 1 }, { duration: 0 });
+    M.animate(splash.querySelectorAll(".sp-word span, .sp-logo"), { opacity: 1 }, { duration: 0 });
+    M.animate(splash.querySelector(".sp-load"), { opacity: 0 }, { duration: 0 });
+  };
+
+  // Cadeado cai do alto e o campo da senha sobe de baixo.
+  fx.authIn = async function (splash) {
+    const form = splash.querySelector(".sp-auth");
+    const lock = form.querySelector(".sp-lock"), shackle = form.querySelector(".sp-shackle"), field = form.querySelector(".sp-field");
+    form.classList.add("on");
+    M.animate(shackle, { rotate: 0, y: 0 }, { duration: 0 });
+    // zera o que sobrou de um desbloqueio anterior (brilho e desfoque)
+    M.animate([lock, field], { filter: "blur(0px)" }, { duration: 0 });
+    lock.style.filter = ""; field.style.filter = "";
+    window.sfx?.play("open");
+    M.animate(lock, { opacity: [0, 1], y: [-26, 0], scale: [0.6, 1], rotate: [-14, 0], filter: ["drop-shadow(0 6px 16px rgba(214,183,122,.35))", "drop-shadow(0 6px 16px rgba(214,183,122,.35))"] }, { type: "spring", stiffness: 420, damping: 16 });
+    await M.animate(field, { opacity: [0, 1], y: [70, 0], scale: [0.94, 1], filter: ["blur(8px)", "blur(0px)"] }, { type: "spring", stiffness: 300, damping: 26, delay: 0.12 });
+    field.style.filter = "";
+  };
+
+  // Senha errada: o campo balança e o cadeado treme.
+  fx.authFail = function (splash) {
+    const form = splash.querySelector(".sp-auth");
+    M.animate(form.querySelector(".sp-field"), { x: [0, -14, 12, -9, 6, -3, 0] }, { duration: 0.5, ease: "easeOut" });
+    M.animate(form.querySelector(".sp-lock"), { rotate: [0, -12, 10, -7, 4, 0] }, { duration: 0.5, ease: "easeOut" });
+  };
+
+  // Senha certa: a alça do cadeado levanta e gira, tudo brilha e desce.
+  fx.authUnlock = async function (splash) {
+    const form = splash.querySelector(".sp-auth");
+    const lock = form.querySelector(".sp-lock"), shackle = form.querySelector(".sp-shackle"), field = form.querySelector(".sp-field");
+    splash.classList.add("unlocked");
+    await M.animate(shackle, { y: [0, -5], rotate: [0, 0] }, { duration: 0.16, ease: "easeOut" });
+    M.animate(shackle, { rotate: [0, -32] }, { type: "spring", stiffness: 380, damping: 12 });
+    M.animate(lock, { scale: [1, 1.18, 1], filter: ["drop-shadow(0 0 0 rgba(243,226,184,0))", "drop-shadow(0 0 18px rgba(243,226,184,.9))", "drop-shadow(0 6px 16px rgba(214,183,122,.35))"] }, { duration: 0.6 });
+    await wait(420);
+    await M.animate([lock, field], { opacity: 0, y: 30, filter: "blur(6px)" }, { duration: 0.35, ease: "easeIn", delay: M.stagger(0.05) });
+    form.classList.remove("on");
+    [lock, field].forEach((e) => ["opacity", "transform", "filter"].forEach((p) => (e.style[p] = "")));
+    splash.classList.remove("unlocked");
+  };
+
+
 
   fx.splashProgress = function (splash, pct, text) {
     const bar = splash.querySelector(".sp-bar i");
@@ -217,6 +275,11 @@
 
   if (!on) {
     fx.intro = async () => {};
+    fx.showLoad = async (splash) => (splash.querySelector(".sp-load").style.opacity = 1);
+    fx.lockedState = (splash) => splash.classList.remove("gone");
+    fx.authIn = async (splash) => splash.querySelector(".sp-auth").classList.add("on");
+    fx.authFail = () => {};
+    fx.authUnlock = async (splash) => splash.querySelector(".sp-auth").classList.remove("on");
     fx.splashProgress = (splash, pct, text) => {
       const bar = splash.querySelector(".sp-bar i");
       bar.style.width = pct + "%";
