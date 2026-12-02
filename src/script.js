@@ -7,12 +7,17 @@ const MODEL = "claude-opus-5-5";
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["title", "description", "tags", "thumbnail_text", "scenes"],
+  required: ["title", "description", "tags", "thumbnail_text", "thumbnail_prompt", "scenes"],
   properties: {
     title: { type: "string", description: "Título do vídeo, até 90 caracteres" },
     description: { type: "string", description: "Descrição para o YouTube com 2-3 parágrafos e hashtags no final" },
     tags: { type: "array", items: { type: "string" }, description: "10 a 20 tags" },
     thumbnail_text: { type: "string", description: "Texto curto e forte para a thumbnail, até 4 palavras" },
+    thumbnail_prompt: {
+      type: "string",
+      description:
+        "Prompt EM INGLÊS para gerar a imagem da capa num gerador de imagens (Gemini/Imagen): cena principal chamativa, emoção, iluminação, cores fortes, composição 16:9 com espaço livre à esquerda para o texto, estilo realista de thumbnail do YouTube. NÃO peça texto na imagem.",
+    },
     scenes: {
       type: "array",
       items: {
@@ -99,6 +104,7 @@ function demoScript(molde, idea, seconds) {
     description: `Vídeo de demonstração gerado pelo Var Agente.\n\n#${(molde.niche || "shorts").replace(/\s+/g, "")} #shorts`,
     tags: [molde.niche || "curiosidades", "shorts", "var agente"],
     thumbnail_text: "VOCÊ NÃO SABIA",
+    thumbnail_prompt: "Dramatic cinematic YouTube thumbnail, 16:9, an old lighthouse on a rocky island during a violent storm at night, a single window glowing, huge waves, moody teal and orange lighting, high contrast, sharp focus, empty dark sky on the left side for text, ultra detailed, no text, no letters",
     scenes: lines.map((narration, i) => ({ narration, visual: ["abstract light", "city night", "technology", "ocean waves", "mountains", "stars sky"][i % 6] })),
     targetSeconds: seconds,
   };

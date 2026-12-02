@@ -100,6 +100,7 @@ async function produce(id) {
     description: script.description,
     tags: script.tags,
     thumbnailText: script.thumbnail_text,
+    thumbnailPrompt: script.thumbnail_prompt || "",
     scenes: script.scenes,
     demoScript: Boolean(script.demo),
     progress: 15,

@@ -105,6 +105,14 @@ export async function upload({ channelId, video, filePath, thumbPath, publishAt,
   return { youtubeVideoId, url: `https://youtu.be/${youtubeVideoId}`, publishAt: publishAt || null, thumbError };
 }
 
+/** Troca a capa de um vídeo que já está no YouTube. */
+export async function setThumbnail({ channelId, youtubeVideoId, thumbPath }) {
+  const channel = store.find("channels", channelId);
+  if (!channel) throw new Error("Canal não encontrado.");
+  const yt = google.youtube({ version: "v3", auth: clientFor(channel) });
+  await yt.thumbnails.set({ videoId: youtubeVideoId, media: { mimeType: "image/jpeg", body: fs.createReadStream(thumbPath) } });
+}
+
 function ymd(d) {
   return d.toISOString().slice(0, 10);
 }

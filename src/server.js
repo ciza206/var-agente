@@ -14,7 +14,7 @@ import * as styles from "./styles.js";
 import * as learnStyle from "./learn.js";
 import os from "node:os";
 import { hasClaude } from "./script.js";
-import { STYLES } from "./render.js";
+import { STYLES, renderCustomThumbnail } from "./render.js";
 import { EDGE_VOICES } from "./tts.js";
 
 const app = express();
@@ -222,7 +222,7 @@ app.delete("/api/moldes/:id", (req, res) => {
 });
 
 // ---------- Vídeos ----------
-const publicVideo = (v) => ({ ...v, files: fs.existsSync(path.join(jobs.videoDir(v.id), "video.mp4")) ? { video: `/media/${v.id}/video.mp4`, thumb: `/media/${v.id}/thumb.jpg` } : null });
+const publicVideo = (v) => ({ ...v, files: fs.existsSync(path.join(jobs.videoDir(v.id), "video.mp4")) ? { video: `/media/${v.id}/video.mp4`, thumb: `/media/${v.id}/thumb.jpg?v=${v.thumbVersion || 0}` } : null });
 app.get("/api/videos", (req, res) => res.json(store.all("videos").map(publicVideo)));
 app.get("/api/videos/:id", (req, res) => {
   const v = store.find("videos", req.params.id);
@@ -261,6 +261,44 @@ app.post(
     res.json(await jobs.uploadVideo(req.params.id, { channelId, publishAt: publishAt || null, privacy }));
   })
 );
+// Capa: recebe uma imagem (ex.: feita no Gemini/Flow) ou reaplica o texto na capa enviada antes.
+app.post(
+  "/api/videos/:id/capa",
+  express.raw({ type: () => true, limit: "15mb" }),
+  wrap(async (req, res) => {
+    const v = store.find("videos", req.params.id);
+    if (!v || v.status !== "pronto") return res.status(400).json({ error: "O vídeo ainda não está pronto." });
+    const dir = jobs.videoDir(v.id);
+    const text = String(req.query.text ?? v.thumbnailText ?? "").slice(0, 60);
+    const overlay = req.query.overlay !== "0";
+    let src = fs.readdirSync(dir).find((f) => f.startsWith("capa_original."));
+    if (req.body?.length) {
+      if (src) fs.rmSync(path.join(dir, src), { force: true });
+      const ext = (String(req.query.ext || "jpg").replace(/[^a-z0-9]/gi, "") || "jpg").slice(0, 5).toLowerCase();
+      src = `capa_original.${ext}`;
+      fs.writeFileSync(path.join(dir, src), req.body);
+    }
+    if (!src) return res.status(400).json({ error: "Envie uma imagem para a capa." });
+    try {
+      await renderCustomThumbnail({ dir, src, text, overlay });
+    } catch {
+      return res.status(400).json({ error: "Não consegui ler essa imagem. Envie JPG, PNG ou WEBP." });
+    }
+    const patch = { thumbnailText: text, thumbVersion: (v.thumbVersion || 0) + 1, customThumb: true };
+    let pushed = null;
+    if (v.upload?.youtubeVideoId) {
+      try {
+        await youtube.setThumbnail({ channelId: v.upload.channelId, youtubeVideoId: v.upload.youtubeVideoId, thumbPath: path.join(dir, "thumb.jpg") });
+        pushed = true;
+      } catch (e) {
+        pushed = false;
+        patch.thumbError = e?.response?.data?.error?.message || e.message;
+      }
+    }
+    res.json({ ...store.update("videos", v.id, patch), pushed });
+  })
+);
+
 app.post("/api/videos/:id/retry", (req, res) => {
   const v = store.find("videos", req.params.id);
   if (!v) return res.status(404).json({ error: "Não encontrado" });

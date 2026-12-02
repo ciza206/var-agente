@@ -473,3 +473,13 @@ nav.tabs a.active { color: var(--accent-ink); }
   #mf .sw-k i { transform: scale(.62); }
 }
 .sw-k i::after { white-space: nowrap; }
+
+/* Capa do vídeo */
+.capa-box { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; margin-top: 10px; align-items: start; }
+.capa-box img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 14px; border: 1px solid var(--hair); }
+.capa-side { display: grid; gap: 8px; min-width: 0; }
+@media (max-width: 860px) { .capa-box { grid-template-columns: 1fr; } }
+@media (max-width: 860px) {
+  .video { grid-template-columns: 1fr; }
+  .video .pv { max-width: 200px; width: 100%; margin: 0 auto; }
+}

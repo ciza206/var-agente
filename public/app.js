@@ -683,6 +683,22 @@ function videoCard(v) {
           <label>Descrição</label><textarea data-f="description">${esc(v.description)}</textarea>
           <label style="margin-top:8px">Tags (separadas por vírgula)</label><input data-f="tags" value="${esc((v.tags || []).join(", "))}">
         </details>
+        <details class="capa"><summary>Capa ${v.customThumb ? "· sua" : "· automática"}</summary>
+          <div class="capa-box">
+            <img src="${v.files?.thumb}" alt="Capa do vídeo" loading="lazy">
+            <div class="capa-side">
+              <p class="small muted" style="margin:0">Faça a imagem no Gemini ou no Flow com o prompt abaixo e envie aqui. O texto grande é escrito por cima.</p>
+              <div class="row"><button class="sm" data-act="copyprompt" ${v.thumbnailPrompt ? "" : "disabled"}>${ic("note")} Copiar prompt</button>
+                <label class="btn sm ghost" style="margin:0;cursor:pointer">${ic("upload")} Trocar capa<input type="file" accept="image/*" data-capa-file hidden></label></div>
+              <label style="margin-top:4px">Texto da capa</label>
+              <div class="row"><input class="grow" data-capa-text value="${esc(v.thumbnailText || "")}" placeholder="ex: ELE SUMIU">
+                <label class="check small" style="margin:0"><input type="checkbox" data-capa-overlay checked> escrever</label>
+                <button class="sm ghost" data-act="retext" ${v.customThumb ? "" : "disabled"}>Aplicar</button></div>
+              ${v.thumbnailPrompt ? `<details><summary>Ver prompt</summary><p class="small muted prompt-text" style="margin:6px 0 0">${esc(v.thumbnailPrompt)}</p></details>` : ""}
+              ${v.thumbError ? `<p class="small" style="color:var(--danger);margin:0">YouTube: ${esc(v.thumbError)}</p>` : ""}
+            </div>
+          </div>
+        </details>
         <div style="height:10px"></div>
         <div class="row">
           <button class="sm ghost" data-act="save">${ic("edit")} Salvar textos</button>
@@ -731,12 +747,54 @@ async function renderVideos(force) {
   el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">Nenhum vídeo ainda. Vá em <a href="#produzir">Produzir</a>.</div>`;
   if (force) fx.list(el.children);
   animateBars(el, vids);
+  // Enviar a imagem da capa
+  el.querySelectorAll("[data-capa-file]").forEach((inp) => {
+    inp.onchange = async () => {
+      const file = inp.files[0];
+      if (!file) return;
+      const card = inp.closest("[data-id]");
+      const text = card.querySelector("[data-capa-text]").value;
+      const overlay = card.querySelector("[data-capa-overlay]").checked ? "1" : "0";
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+      toast("Enviando a capa…", false, "tap");
+      try {
+        const r = await fetch(`/api/videos/${card.dataset.id}/capa?ext=${encodeURIComponent(ext)}&text=${encodeURIComponent(text)}&overlay=${overlay}`, { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || `Erro ${r.status}`);
+        toast(data.pushed ? "Capa trocada aqui e no YouTube." : data.pushed === false ? "Capa trocada aqui; o YouTube recusou (veja o aviso)." : "Capa trocada.");
+        renderVideos(true);
+      } catch (e) {
+        toast(e.message, true);
+      }
+    };
+  });
   el.querySelectorAll("[data-act]").forEach((b) => {
     const card = b.closest("[data-id]");
     const id = card.dataset.id;
     b.onclick = () =>
       busy(b, async () => {
         const act = b.dataset.act;
+        if (act === "copyprompt") {
+          const v = (await api(`/api/videos/${id}`));
+          try {
+            await navigator.clipboard.writeText(v.thumbnailPrompt);
+            toast("Prompt copiado. Cole no Gemini ou no Flow.");
+          } catch {
+            const p = card.querySelector(".prompt-text");
+            p?.closest("details")?.setAttribute("open", "");
+            if (p) getSelection().selectAllChildren(p);
+            toast("Selecionei o prompt: toque em Copiar.");
+          }
+          return;
+        }
+        if (act === "retext") {
+          const text = card.querySelector("[data-capa-text]").value;
+          const overlay = card.querySelector("[data-capa-overlay]").checked ? "1" : "0";
+          await api(`/api/videos/${id}/capa?text=${encodeURIComponent(text)}&overlay=${overlay}`, { body: {} });
+          toast("Capa atualizada.");
+          renderVideos(true);
+          return;
+        }
         if (act === "save") {
           const body = {};
           card.querySelectorAll("[data-f]").forEach((i) => (body[i.dataset.f] = i.value));

@@ -238,3 +238,52 @@ export async function renderThumbnail({ dir, text, styleKey, bgImage }) {
   await ffmpeg(["-y", ...input, "-vf", vf, "-frames:v", "1", "-q:v", "3", "thumb.jpg"], { cwd: dir });
   return "thumb.jpg";
 }
+
+/** Quebra o texto da capa em linhas curtas (estilo thumbnail de canal dark). */
+function wrapThumb(text, max = 9) {
+  const words = text.toLocaleUpperCase().split(/\s+/).filter(Boolean);
+  const lines = [];
+  for (const w of words) {
+    const last = lines[lines.length - 1];
+    if (last && (last + " " + w).length <= max) lines[lines.length - 1] = last + " " + w;
+    else lines.push(w);
+  }
+  return lines.slice(0, 4);
+}
+
+/**
+ * Capa enviada pelo usuário (ex.: feita no Gemini/Flow): ajusta para 1280x720 e,
+ * se pedido, escreve o texto grande à esquerda com contorno.
+ */
+export async function renderCustomThumbnail({ dir, src, text, overlay = true }) {
+  const W = 1280, H = 720;
+  const base = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+  if (!overlay || !text?.trim()) {
+    await ffmpeg(["-y", "-i", src, "-vf", base, "-frames:v", "1", "-q:v", "3", "thumb.jpg"], { cwd: dir });
+    return "thumb.jpg";
+  }
+  const lines = wrapThumb(text);
+  const size = Math.round(H * (lines.length >= 4 ? 0.19 : lines.length === 3 ? 0.24 : lines.length === 2 ? 0.3 : 0.34));
+  const header = `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${W}
+PlayResY: ${H}
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Inter Black,${size},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,1,0,0,0,80,100,-2,0,1,${Math.round(size * 0.09)},${Math.round(size * 0.06)},4,48,48,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+  // primeira linha branca, as outras amarelas (contraste clássico de thumbnail)
+  const body = lines.map((l, i) => (i === 0 ? assEscape(l) : `{\\c&H0000E1FF&}${assEscape(l)}`)).join("\\N");
+  fs.writeFileSync(path.join(dir, "capa.ass"), header + `Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,{\\frz2}${body}\n`);
+  const fonts = rel(dir, FONTS_DIR);
+  // escurece levemente a esquerda para o texto saltar
+  const vf = `${base},drawbox=x=0:y=0:w=${Math.round(W * 0.6)}:h=${H}:color=black@0.3:t=fill,ass=capa.ass:fontsdir=${fonts}`;
+  await ffmpeg(["-y", "-i", src, "-vf", vf, "-frames:v", "1", "-q:v", "3", "thumb.jpg"], { cwd: dir });
+  fs.rmSync(path.join(dir, "capa.ass"), { force: true });
+  return "thumb.jpg";
+}
