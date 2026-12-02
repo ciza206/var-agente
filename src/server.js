@@ -18,6 +18,11 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(ROOT, "public")));
+// Biblioteca de animação Motion (motion.dev), servida a partir do node_modules.
+app.get("/vendor/motion.js", (req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=604800");
+  res.sendFile(path.join(ROOT, "node_modules", "motion", "dist", "motion.js"));
+});
 
 const wrap = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((e) => {

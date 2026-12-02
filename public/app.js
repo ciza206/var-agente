@@ -56,6 +56,7 @@ function toast(msg, err = false) {
   const t = $("#toast");
   t.textContent = msg;
   t.className = "show" + (err ? " err" : "");
+  fx.toast(t);
   clearTimeout(t._h);
   t._h = setTimeout(() => (t.className = ""), 3500);
 }
@@ -91,6 +92,14 @@ function setWall(w) {
 }
 document.body.dataset.wall = getWall();
 
+/* ---------------- Progresso animado ---------------- */
+const PREV = new Map();
+const bar = (v) => `<div class="progress"><i data-w="${v.progress || 0}" data-prev="${PREV.get(v.id) ?? v.progress ?? 0}" style="width:${v.progress || 0}%"></i></div>`;
+function animateBars(root, vids) {
+  fx.progress(root);
+  for (const v of vids) PREV.set(v.id, v.progress || 0);
+}
+
 /* ---------------- Ilha dinâmica ---------------- */
 let islandTimer = null;
 let islandData = [];
@@ -119,6 +128,9 @@ async function refreshIsland() {
     dot.innerHTML = ic("check");
     $("#islandTxt").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   }
+  const sig = $("#islandTxt").textContent.replace(/\d+%/, "%") + dot.className;
+  if (el.dataset.sig && el.dataset.sig !== sig) fx.island(el);
+  el.dataset.sig = sig;
   if ($("#islandPanel").classList.contains("open")) renderIslandPanel();
 }
 function renderIslandPanel() {
@@ -129,20 +141,22 @@ function renderIslandPanel() {
       <div style="min-width:0">
         <div class="ip-title">${esc(v.title || v.idea?.title || "Vídeo")}</div>
         <div class="small muted">${esc(v.moldeName)} · ${esc(v.status === "erro" ? "Erro" : v.step || "")}</div>
-        ${v.status === "produzindo" || v.status === "na_fila" ? `<div class="progress" style="margin:8px 0 0"><i style="width:${v.progress || 0}%"></i></div>` : ""}
+        ${v.status === "produzindo" || v.status === "na_fila" ? bar(v) : ""}
       </div></a>`;
   $("#islandPanel").innerHTML = `
     <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Produção</h3><span class="small muted">${active.length} em andamento</span></div>
     ${active.length ? active.map(item).join("") : `<p class="small muted" style="margin:6px 0">Nada sendo produzido agora.</p>`}
     ${recent.length ? `<div class="small muted" style="margin-top:10px">Recentes</div>${recent.map(item).join("")}` : ""}`;
+  fx.progress($("#islandPanel"));
 }
 function startIsland() {
   $("#island").onclick = () => {
     const p = $("#islandPanel");
-    p.classList.toggle("open");
-    if (p.classList.contains("open")) renderIslandPanel();
+    const open = !p.classList.contains("open");
+    if (open) renderIslandPanel();
+    fx.panel(p, open);
   };
-  $("#islandPanel").onclick = () => $("#islandPanel").classList.remove("open");
+  $("#islandPanel").onclick = () => fx.panel($("#islandPanel"), false);
   clearInterval(islandTimer);
   refreshIsland();
   islandTimer = setInterval(refreshIsland, 4000);
@@ -157,6 +171,8 @@ async function boot() {
   await loadBase();
   startIsland();
   route();
+  if (window._fromLogin) fx.appIn($("#app"));
+  window._fromLogin = false;
 }
 
 function showLogin(hasPassword = true) {
@@ -170,7 +186,7 @@ function showLogin(hasPassword = true) {
     <div class="lock-time" id="lockTime"></div>
     <div class="lock-date" id="lockDate"></div>
     <form class="card" id="lf">
-      <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><span class="logo">V</span><span>Var <b>Agente</b></span></div>
+      <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><img class="logo" src="logo.svg" alt=""><span class="word">var<b>agente</b></span></div>
       <h2>${hasPassword ? "Entrar" : "Crie sua senha"}</h2>
       <p class="muted small">${hasPassword ? "Digite a senha de acesso." : "Primeiro acesso: escolha a senha que protege o seu Var Agente."}</p>
       <label>Senha</label>
@@ -185,13 +201,21 @@ function showLogin(hasPassword = true) {
     $("#lockDate").textContent = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
   };
   tick();
+  fx.lockIn(box);
   clearInterval(window._lockT);
   window._lockT = setInterval(tick, 10000);
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const password = e.target.password.value;
     await busy(e.submitter || $("#lf button"), async () => {
-      await api(hasPassword ? "/api/login" : "/api/setup", { body: { password } });
+      try {
+        await api(hasPassword ? "/api/login" : "/api/setup", { body: { password } });
+      } catch (err) {
+        fx.shake($("#lf"));
+        throw err;
+      }
+      await fx.unlock($("#login"));
+      window._fromLogin = true;
       boot();
     });
   };
@@ -210,7 +234,10 @@ function route() {
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === page));
   window.scrollTo(0, 0);
   PAGES[page]();
+  fx.page(view);
+  requestAnimationFrame(() => fx.tabPill($("#tabs"), $("#tabs a.active")));
 }
+window.addEventListener("resize", () => fx.tabPill($("#tabs"), $("#tabs a.active"), true));
 window.addEventListener("hashchange", route);
 
 function demoNotice() {
@@ -292,6 +319,7 @@ function pageIdeias() {
       const r = await api("/api/ideas/hunt", { body });
       S.hunt = { ...body, items: r.items, demo: r.demo };
       pageIdeias();
+      fx.list(view.querySelectorAll("#hunt .idea"));
     });
   };
   $("#manual").onclick = () => $("#manualBox").classList.toggle("hide");
@@ -312,6 +340,7 @@ function pageIdeias() {
         S.selected.set(key, item);
       }
       pageIdeias();
+      fx.pop(view.querySelector(`[data-sel="${CSS.escape(key)}"]`)?.closest(".idea"));
     })
   );
   view.querySelectorAll("[data-save]").forEach((b) =>
@@ -564,6 +593,7 @@ async function renderQueue() {
   if (!el) return;
   const vids = (await api("/api/videos")).filter((v) => v.status === "na_fila" || v.status === "produzindo");
   el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">Nada sendo produzido.</div>`;
+  animateBars(el, vids);
 }
 
 /* ---------------- Vídeos / Upload ---------------- */
@@ -586,7 +616,7 @@ function videoCard(v) {
         <div class="row">${v.source === "piloto" ? `<span class="badge">${ic("bot")} piloto${v.plannedFor ? " · " + fmtDate(v.plannedFor) : ""}</span>` : ""}${v.demoScript ? `<span class="badge demo">roteiro demo</span>` : ""}${(v.voiceEngines || []).includes("silencio") ? `<span class="badge">sem voz</span>` : ""}${statusBadge(v)}</div>
       </div>
       <div class="vtitle">${esc(v.title || v.idea?.title || "Vídeo")}</div>
-      ${v.status !== "pronto" && v.status !== "erro" ? `<div class="progress"><i style="width:${v.progress || 0}%"></i></div><div class="progress-meta"><span>${esc(v.step)}</span><span>${v.progress || 0}%</span></div>` : ""}
+      ${v.status !== "pronto" && v.status !== "erro" ? `${bar(v)}<div class="progress-meta"><span>${esc(v.step)}</span><span>${v.progress || 0}%</span></div>` : ""}
       ${v.error ? `<p class="small" style="color:var(--danger)">${esc(v.error)}</p>` : ""}
       ${v.uploadError ? `<p class="small" style="color:var(--danger)">Envio: ${esc(v.uploadError)}</p>` : ""}
       ${v.status === "pronto" ? `
@@ -644,6 +674,8 @@ async function renderVideos(force) {
   if (!force && el.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
   lastVideosSig = sig;
   el.innerHTML = vids.length ? vids.map(videoCard).join("") : `<div class="empty">Nenhum vídeo ainda. Vá em <a href="#produzir">Produzir</a>.</div>`;
+  if (force) fx.list(el.children);
+  animateBars(el, vids);
   el.querySelectorAll("[data-act]").forEach((b) => {
     const card = b.closest("[data-id]");
     const id = card.dataset.id;
@@ -694,8 +726,8 @@ async function pagePainel() {
     const tot = d.channels.reduce((a, c) => ({ subs: a.subs + (c.subscribers || 0), views: a.views + (c.last28?.views || 0), rev: a.rev + (c.last28?.revenue || 0) }), { subs: 0, views: 0, rev: 0 });
     $("#dash").innerHTML = `
       <div class="grid cols-4" style="margin-bottom:14px">
-        <div class="kpi"><div class="k-ic">${ic("users")}</div><div class="v">${num(tot.subs)}</div><div class="l">inscritos (todos os canais)</div></div>
-        <div class="kpi"><div class="k-ic">${ic("eye")}</div><div class="v">${num(tot.views)}</div><div class="l">views em 28 dias</div></div>
+        <div class="kpi"><div class="k-ic">${ic("users")}</div><div class="v" data-count="${tot.subs}">${num(tot.subs)}</div><div class="l">inscritos (todos os canais)</div></div>
+        <div class="kpi"><div class="k-ic">${ic("eye")}</div><div class="v" data-count="${tot.views}">${num(tot.views)}</div><div class="l">views em 28 dias</div></div>
         <div class="kpi"><div class="k-ic">${ic("money")}</div><div class="v">${tot.rev ? "US$ " + tot.rev.toFixed(2) : "—"}</div><div class="l">receita estimada 28 dias</div></div>
         <div class="kpi"><div class="k-ic">${ic("film")}</div><div class="v">${p.prontos}<span class="muted" style="font-size:15px"> / ${p.total}</span></div><div class="l">vídeos prontos · ${p.naFila} na fila · ${p.enviados} enviados</div></div>
       </div>
@@ -716,6 +748,8 @@ async function pagePainel() {
         </div>`)
         .join("") : `<div class="empty">Nenhum canal conectado. ${S.status.oauth ? "Clique em “Conectar canal” e entre com a conta Google do canal." : "Cadastre o Google OAuth em Config para conectar."}</div>`}
     `;
+    fx.list($("#dash").querySelectorAll(".kpi, .card, .empty"));
+    $("#dash").querySelectorAll("[data-count]").forEach((el) => fx.countUp(el, +el.dataset.count, (v) => num(Math.round(v))));
     view.querySelectorAll("[data-delc]").forEach((b) =>
       (b.onclick = () => {
         if (!confirm("Desconectar este canal do Var Agente?")) return;
