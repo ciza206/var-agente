@@ -15,6 +15,7 @@ import * as learnStyle from "./learn.js";
 import os from "node:os";
 import { hasClaude } from "./script.js";
 import { STYLES, renderCustomThumbnail } from "./render.js";
+import * as images from "./images.js";
 import { EDGE_VOICES } from "./tts.js";
 
 const app = express();
@@ -69,9 +70,18 @@ app.get("/api/status", (req, res) => {
     youtubeSearch: Boolean(config.get("YOUTUBE_API_KEY")),
     oauth: youtube.hasOAuth(),
     redirectUri: youtube.redirectUri(req),
+    imageAI: images.provider(),
+    settings: config.settings(),
     styles: Object.entries(STYLES).map(([id, s]) => ({ id, label: s.label, desc: s.desc, gradient: s.gradient })),
     voices: EDGE_VOICES,
   });
+});
+
+app.post("/api/settings", (req, res) => {
+  const values = {};
+  for (const [k, opts] of Object.entries(config.SETTINGS)) if (opts.includes(req.body?.[k])) values[k] = req.body[k] || null;
+  config.set(values);
+  res.json(config.settings());
 });
 
 app.post("/api/config", (req, res) => {
@@ -296,6 +306,29 @@ app.post(
       }
     }
     res.json({ ...store.update("videos", v.id, patch), pushed });
+  })
+);
+
+// Gera (de novo) a capa com a IA de imagem configurada.
+app.post(
+  "/api/videos/:id/capa/ia",
+  wrap(async (req, res) => {
+    const v = store.find("videos", req.params.id);
+    if (!v || v.status !== "pronto") return res.status(400).json({ error: "O vídeo ainda não está pronto." });
+    if (!images.provider()) return res.status(400).json({ error: "Coloque uma chave do Gemini ou da OpenAI em Config para criar capas com IA." });
+    const dir = jobs.videoDir(v.id);
+    const src = await images.generateCover({ prompt: v.thumbnailPrompt || v.title, dir });
+    const text = String(req.query.text ?? v.thumbnailText ?? "");
+    await renderCustomThumbnail({ dir, src, text, overlay: req.query.overlay !== "0" });
+    const patch = { thumbnailText: text, thumbVersion: (v.thumbVersion || 0) + 1, aiThumb: true, customThumb: false };
+    if (v.upload?.youtubeVideoId) {
+      try {
+        await youtube.setThumbnail({ channelId: v.upload.channelId, youtubeVideoId: v.upload.youtubeVideoId, thumbPath: path.join(dir, "thumb.jpg") });
+      } catch (e) {
+        patch.thumbError = e?.response?.data?.error?.message || e.message;
+      }
+    }
+    res.json(store.update("videos", v.id, patch));
   })
 );
 

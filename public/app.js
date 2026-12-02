@@ -686,18 +686,23 @@ function videoCard(v) {
           <label>Descrição</label><textarea data-f="description">${esc(v.description)}</textarea>
           <label style="margin-top:8px">Tags (separadas por vírgula)</label><input data-f="tags" value="${esc((v.tags || []).join(", "))}">
         </details>
-        <details class="capa"><summary>Capa ${v.customThumb ? "· sua" : "· automática"}</summary>
+        <details class="capa"><summary>Capa · ${v.customThumb ? "enviada por você" : v.aiThumb ? "criada por IA" : "automática"}</summary>
           <div class="capa-box">
             <img src="${v.files?.thumb}" alt="Capa do vídeo" loading="lazy">
             <div class="capa-side">
-              <p class="small muted" style="margin:0">Faça a imagem no Gemini ou no Flow com o prompt abaixo e envie aqui. O texto grande é escrito por cima.</p>
-              <div class="row"><button class="sm" data-act="copyprompt" ${v.thumbnailPrompt ? "" : "disabled"}>${ic("note")} Copiar prompt</button>
-                <label class="btn sm ghost" style="margin:0;cursor:pointer">${ic("upload")} Trocar capa<input type="file" accept="image/*" data-capa-file hidden></label></div>
-              <label style="margin-top:4px">Texto da capa</label>
+              <p class="small muted" style="margin:0">A capa já está pronta. Se quiser, mude o texto ou troque a imagem.</p>
+              <label style="margin-top:2px">Texto da capa</label>
               <div class="row"><input class="grow" data-capa-text value="${esc(v.thumbnailText || "")}" placeholder="ex: ELE SUMIU">
-                <label class="check small" style="margin:0"><input type="checkbox" data-capa-overlay checked> escrever</label>
-                <button class="sm ghost" data-act="retext" ${v.customThumb ? "" : "disabled"}>Aplicar</button></div>
-              ${v.thumbnailPrompt ? `<details><summary>Ver prompt</summary><p class="small muted prompt-text" style="margin:6px 0 0">${esc(v.thumbnailPrompt)}</p></details>` : ""}
+                <label class="check small" style="margin:0"><input type="checkbox" data-capa-overlay ${S.status.settings?.COVER_TEXT === "off" ? "" : "checked"}> escrever</label></div>
+              <div class="row">
+                ${S.status.imageAI ? `<button class="sm" data-act="aithumb">${ic("bolt")} Nova imagem com IA</button>` : ""}
+                <button class="sm ghost" data-act="retext" ${v.customThumb || v.aiThumb ? "" : "disabled"}>Aplicar texto</button>
+                <label class="btn sm ghost" style="margin:0;cursor:pointer">${ic("upload")} Enviar minha imagem<input type="file" accept="image/*" data-capa-file hidden></label>
+              </div>
+              ${v.thumbnailPrompt ? `<details><summary>Prefere criar a imagem você mesmo?</summary>
+                <p class="small muted" style="margin:6px 0">Use este pedido em qualquer gerador de imagem (Gemini, ChatGPT, Midjourney…) e envie o resultado acima.</p>
+                <p class="small prompt-text" style="margin:0 0 8px">${esc(v.thumbnailPrompt)}</p>
+                <button class="sm ghost" data-act="copyprompt">${ic("note")} Copiar pedido</button></details>` : ""}
               ${v.thumbError ? `<p class="small" style="color:var(--danger);margin:0">YouTube: ${esc(v.thumbError)}</p>` : ""}
             </div>
           </div>
@@ -781,13 +786,22 @@ async function renderVideos(force) {
           const v = (await api(`/api/videos/${id}`));
           try {
             await navigator.clipboard.writeText(v.thumbnailPrompt);
-            toast("Prompt copiado. Cole no Gemini ou no Flow.");
+            toast("Pedido copiado.");
           } catch {
             const p = card.querySelector(".prompt-text");
             p?.closest("details")?.setAttribute("open", "");
             if (p) getSelection().selectAllChildren(p);
             toast("Selecionei o prompt: toque em Copiar.");
           }
+          return;
+        }
+        if (act === "aithumb") {
+          const text = card.querySelector("[data-capa-text]").value;
+          const overlay = card.querySelector("[data-capa-overlay]").checked ? "1" : "0";
+          toast("Criando a imagem com IA…", false, "tap");
+          await api(`/api/videos/${id}/capa/ia?text=${encodeURIComponent(text)}&overlay=${overlay}`, { body: {} });
+          toast("Capa nova pronta.");
+          renderVideos(true);
           return;
         }
         if (act === "retext") {
@@ -883,13 +897,15 @@ async function pagePainel() {
 
 /* ---------------- Config ---------------- */
 const KEY_HELP = {
-  ANTHROPIC_API_KEY: `Crie em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> → API Keys.`,
-  YOUTUBE_API_KEY: `No <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud</a>, ative a "YouTube Data API v3" e crie uma "Chave de API" em Credenciais.`,
-  GOOGLE_CLIENT_ID: `No Google Cloud → Credenciais → Criar "ID do cliente OAuth" do tipo "Aplicativo da Web". Ative também a "YouTube Analytics API".`,
-  GOOGLE_CLIENT_SECRET: `Vem junto com o Client ID.`,
-  PEXELS_API_KEY: `Grátis em <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a>. Sem ela, os fundos são gradientes animados.`,
-  ELEVENLABS_API_KEY: `Opcional. Sem ela, a voz é a do Edge TTS (grátis). Coloque o ID da voz no molde.`,
-  PUBLIC_URL: `O endereço onde o site está publicado. Usado no login do Google.`,
+  ANTHROPIC_API_KEY: `Crie em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> → API Keys. É cobrado pelo uso (à parte da assinatura do Claude).`,
+  YOUTUBE_API_KEY: `Grátis. No <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud</a>, ative a "YouTube Data API v3" e crie uma "Chave de API" em Credenciais.`,
+  GOOGLE_CLIENT_ID: `Grátis. No Google Cloud → Credenciais → "ID do cliente OAuth" do tipo "Aplicativo da Web". Ative também a "YouTube Analytics API".`,
+  GOOGLE_CLIENT_SECRET: `Aparece junto com o ID do cliente.`,
+  GEMINI_API_KEY: `Crie em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com</a> → Get API key. É cobrado à parte da assinatura do Gemini.`,
+  OPENAI_API_KEY: `Crie em <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a>. Use esta ou a do Gemini, não precisa das duas.`,
+  PEXELS_API_KEY: `Grátis em <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a>. Só para os estilos clássicos.`,
+  ELEVENLABS_API_KEY: `Sem ela, a narração usa vozes neurais grátis. Com ela, coloque o ID da voz no molde.`,
+  PUBLIC_URL: `O endereço onde o site está publicado. O Google usa para devolver você ao site depois de conectar um canal.`,
 };
 
 /* Proteção por senha (opcional). Sem senha, quem tiver o endereço do site consegue usar. */
@@ -952,11 +968,14 @@ function bindPwCard() {
 function pageConfig() {
   const st = S.status;
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Ajustes</div><h1><em>Configurações</em></h1><p class="muted">As chaves ficam guardadas só no seu servidor. O site nunca mostra o valor de volta.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Ajustes</div><h1><em>Configurações</em></h1><p class="muted">Conecte as ferramentas que fazem o trabalho por você e escolha como o site deve se comportar.</p></div></div>
     <form class="card" id="cf">
-      <h2>Chaves de API</h2>
-      <div class="grid" style="margin-top:10px">
-        ${st.keys
+      <h2>Ferramentas conectadas</h2>
+      <p class="muted small" style="margin:4px 0 6px">Cada serviço te dá uma <b>chave</b>: um código que você copia do site dele e cola aqui. É ela que deixa o Var Agente usar o serviço sozinho, no seu nome. As chaves ficam só no seu servidor e nunca aparecem de volta na tela.</p>
+      ${[["essencial", "Para o site trabalhar sozinho"], ["opcional", "Opcionais"], ["site", "Seu site"]].map(([g, title]) => `
+      <div class="hs-label" style="margin-top:16px">${title}</div>
+      <div class="grid" style="margin-top:6px">
+        ${st.keys.filter((k) => (k.group || "essencial") === g)
           .map((k) => `<div>
             <label>${esc(k.label)} ${k.filled ? `<span class="badge ok">configurada</span>` : `<span class="badge">vazia</span>`} ${k.fromEnv ? `<span class="badge">definida no servidor</span>` : ""}</label>
             <input name="${k.key}" ${k.key === "PUBLIC_URL" ? `value="${esc(k.value || "")}" placeholder="https://..."` : `type="password" placeholder="${k.filled ? "•••••••• (deixe vazio para manter)" : "cole aqui"}"`} ${k.fromEnv ? "disabled" : ""} autocomplete="off">
@@ -964,9 +983,18 @@ function pageConfig() {
             ${k.filled && !k.fromEnv && k.key !== "PUBLIC_URL" ? `<label class="check small" style="margin-top:4px"><input type="checkbox" data-clear="${k.key}"> apagar esta chave</label>` : ""}
           </div>`)
           .join("")}
-      </div>
+      </div>`).join("")}
       <div class="notice small" style="margin-top:14px">No Google Cloud, em "URIs de redirecionamento autorizados", coloque exatamente:<br><b class="mono">${esc(st.redirectUri)}</b></div>
-      <button>Salvar chaves</button>
+      <button>Salvar</button>
+    </form>
+    <form class="card" id="capf">
+      <h2>Capas dos vídeos</h2>
+      <p class="muted small" style="margin:4px 0 12px">As capas são feitas sozinhas em todo vídeo. Em qualquer vídeo você ainda pode trocar pela sua, se quiser.</p>
+      <div class="grid" style="gap:10px">
+        <label class="opt"><input type="radio" name="COVER_MODE" value="ia" ${st.settings.COVER_MODE === "ia" ? "checked" : ""}><span><b>Imagem criada por IA</b><small>Uma imagem nova e chamativa para cada vídeo. ${st.imageAI ? `Usando: ${st.imageAI === "gemini" ? "Gemini" : "OpenAI"}.` : "Precisa da chave do Gemini ou da OpenAI acima; sem ela, usa a simples."}</small></span></label>
+        <label class="opt"><input type="radio" name="COVER_MODE" value="simples" ${st.settings.COVER_MODE === "simples" ? "checked" : ""}><span><b>Simples</b><small>Um quadro do próprio vídeo com o texto por cima. Sem custo.</small></span></label>
+        <label class="check"><input type="checkbox" name="COVER_TEXT" ${st.settings.COVER_TEXT === "on" ? "checked" : ""}> Escrever o texto grande na capa (branco e amarelo)</label>
+      </div>
     </form>
     ${pwCard()}
     <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Tour guiado</h2><p class="muted small" style="margin:0">Mostra onde fica cada coisa no site, passo a passo.</p></div>
@@ -977,6 +1005,16 @@ function pageConfig() {
       <div class="walls">${WALLS.map(([id, name, g]) => `<button class="wall-opt ${getWall() === id ? "sel" : ""}" data-wall="${id}" title="${name}" style="background:${g}"></button>`).join("")}</div></div>`;
   view.querySelectorAll("[data-wall]").forEach((b) => (b.onclick = () => { setWall(b.dataset.wall); pageConfig(); }));
   $("#tourAgain").onclick = () => window.tour?.start();
+  $("#capf").onchange = async () => {
+    const f = $("#capf");
+    try {
+      const s = await api("/api/settings", { body: { COVER_MODE: f.COVER_MODE.value, COVER_TEXT: f.COVER_TEXT.checked ? "on" : "off" } });
+      S.status.settings = s;
+      toast("Preferência salva.");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
   const sw = $("#sfxToggle");
   if (sw) sw.onchange = () => window.sfx?.set(sw.checked);
   $("#cf").onsubmit = (e) => {

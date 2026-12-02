@@ -11,6 +11,9 @@ import { hasClaude } from "./script.js";
 import { createAnimation, buildCaptions } from "./animator.js";
 import { renderAnimation } from "./motion.js";
 import * as styles from "./styles.js";
+import * as images from "./images.js";
+import * as config from "./config.js";
+import { renderCustomThumbnail } from "./render.js";
 import * as youtube from "./youtube.js";
 
 const queue = [];
@@ -142,6 +145,19 @@ async function produce(id) {
 
   patch(id, { step: "Criando thumbnail", progress: 94 });
   await renderThumbnail({ dir, text: script.thumbnail_text || script.title, styleKey: animated ? "dinamico" : molde.style, bgImage: thumbBg });
+  // Capa com IA (se houver chave de imagem e o modo for "ia"). Se falhar, fica a capa simples.
+  const prefs = config.settings();
+  if (prefs.COVER_MODE === "ia" && images.provider() && script.thumbnail_prompt) {
+    patch(id, { step: "Criando a capa com IA", progress: 96 });
+    try {
+      const src = await images.generateCover({ prompt: script.thumbnail_prompt, dir });
+      await renderCustomThumbnail({ dir, src, text: script.thumbnail_text, overlay: prefs.COVER_TEXT === "on" });
+      patch(id, { aiThumb: true });
+      log(`Capa criada com IA (${images.provider()}).`);
+    } catch (e) {
+      log(`Capa com IA falhou (${e.message}). Ficou a capa simples.`);
+    }
+  }
 
   // Limpa arquivos intermediários.
   for (const f of fs.readdirSync(dir)) {

@@ -12,14 +12,29 @@ const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 
 // Chaves que o usuário pode editar pela aba Configurações.
 export const KEY_FIELDS = [
-  { key: "ANTHROPIC_API_KEY", label: "Claude (Anthropic) — roteiros, títulos e SEO" },
-  { key: "YOUTUBE_API_KEY", label: "YouTube Data API — caçar ideias" },
-  { key: "GOOGLE_CLIENT_ID", label: "Google OAuth Client ID — conectar canais e postar" },
-  { key: "GOOGLE_CLIENT_SECRET", label: "Google OAuth Client Secret" },
-  { key: "PEXELS_API_KEY", label: "Pexels — imagens de fundo grátis (opcional)" },
-  { key: "ELEVENLABS_API_KEY", label: "ElevenLabs — voz premium (opcional)" },
-  { key: "PUBLIC_URL", label: "Endereço público do site (ex: https://meusite.com)" },
+  { key: "ANTHROPIC_API_KEY", group: "essencial", label: "Claude — escreve os roteiros e anima os vídeos" },
+  { key: "YOUTUBE_API_KEY", group: "essencial", label: "YouTube — encontra as ideias que bombaram" },
+  { key: "GOOGLE_CLIENT_ID", group: "essencial", label: "Google (ID do cliente) — conecta seus canais para postar" },
+  { key: "GOOGLE_CLIENT_SECRET", group: "essencial", label: "Google (chave secreta do cliente)" },
+  { key: "GEMINI_API_KEY", group: "opcional", label: "Gemini — cria as capas com IA (opcional)" },
+  { key: "OPENAI_API_KEY", group: "opcional", label: "OpenAI — cria as capas com IA (opcional, alternativa ao Gemini)" },
+  { key: "PEXELS_API_KEY", group: "opcional", label: "Pexels — fotos grátis para o modo clássico (opcional)" },
+  { key: "ELEVENLABS_API_KEY", group: "opcional", label: "ElevenLabs — voz premium (opcional)" },
+  { key: "PUBLIC_URL", group: "site", label: "Endereço do seu site (ex: https://meusite.com)" },
 ];
+
+// Preferências (não são chaves): como as capas são feitas.
+export const SETTINGS = {
+  COVER_MODE: ["ia", "simples"], // ia = gera imagem com IA se houver chave; simples = fundo do vídeo + texto
+  COVER_TEXT: ["on", "off"], // escrever o texto grande na capa
+  COVER_PROVIDER: ["", "gemini", "openai"], // "" = usa a chave que existir
+};
+
+export function settings() {
+  const out = {};
+  for (const [k, opts] of Object.entries(SETTINGS)) out[k] = opts.includes(get(k)) ? get(k) : opts[0];
+  return out;
+}
 
 function readFile() {
   try {

@@ -560,3 +560,8 @@ body.touring #helpBtn { opacity: 0; pointer-events: none; }
 .tour-done { background: #121110 !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .tour-confetti i { width: 11px; height: 11px; margin: -5px 0 0 -5px; }
 .tour-confetti i.star { width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+/* Opções em cartão (Config → Capas) */
+.opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--stroke); cursor: pointer; color: var(--text); font-size: 14px; }
+.opt:has(input:checked) { border-color: var(--gold); background: rgba(214,183,122,.06); }
+.opt input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--gold); flex: none; }
+.opt small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
