@@ -192,6 +192,7 @@ async function boot() {
     $("#island").classList.add("hide");
     $("#islandPanel").classList.remove("open");
     clearInterval(islandTimer);
+    window.tour?.hideHelp();
     fx.lockedState(splash);
   }
   if (!s.logged) {
@@ -208,6 +209,7 @@ async function boot() {
   route();
   window._fromLogin = false;
   await out;
+  window.tour?.welcome(); // primeira visita: oferece o tour
 }
 
 /* Cadeado da abertura: espera a senha certa. */
@@ -263,6 +265,7 @@ function route() {
   window.scrollTo(0, 0);
   PAGES[page]();
   fx.page(view);
+  window.tour?.setPage(page);
   requestAnimationFrame(() => fx.tabPill($("#tabs"), $("#tabs a.active")));
 }
 window.addEventListener("resize", () => fx.tabPill($("#tabs"), $("#tabs a.active"), true));
@@ -966,11 +969,14 @@ function pageConfig() {
       <button>Salvar chaves</button>
     </form>
     ${pwCard()}
+    <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Tour guiado</h2><p class="muted small" style="margin:0">Mostra onde fica cada coisa no site, passo a passo.</p></div>
+      <button class="ghost" id="tourAgain">${ic("play")} Refazer o tour</button></div></div>
     <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Sons</h2><p class="muted small" style="margin:0">Efeitos ao tocar, concluir e quando um vídeo fica pronto. No iPhone, a chave de silencioso desliga os sons.</p></div>
       <label class="switch"><input type="checkbox" id="sfxToggle" ${window.sfx?.enabled() ? "checked" : ""}><span></span></label></div></div>
     <div class="card"><h2>Papel de parede</h2><p class="muted small">Escolha as cores do fundo neste aparelho.</p>
       <div class="walls">${WALLS.map(([id, name, g]) => `<button class="wall-opt ${getWall() === id ? "sel" : ""}" data-wall="${id}" title="${name}" style="background:${g}"></button>`).join("")}</div></div>`;
   view.querySelectorAll("[data-wall]").forEach((b) => (b.onclick = () => { setWall(b.dataset.wall); pageConfig(); }));
+  $("#tourAgain").onclick = () => window.tour?.start();
   const sw = $("#sfxToggle");
   if (sw) sw.onchange = () => window.sfx?.set(sw.checked);
   $("#cf").onsubmit = (e) => {
