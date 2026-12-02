@@ -411,3 +411,8 @@ nav.tabs a.active { color: var(--accent-ink); }
 .sp-glow, .sp-ring, .sp-sparks, .sp-sparks i, .sp-load { pointer-events: none; }
 .sp-stage { position: relative; z-index: 1; }
 .sp-auth { z-index: 5; }
+/* "Toque para entrar" (só quando o navegador bloqueia som) */
+.sp-tap { position: absolute; left: 0; right: 0; bottom: calc(16vh + env(safe-area-inset-bottom, 0px)); text-align: center; display: none; opacity: 0;
+  font-size: 11px; font-weight: 600; letter-spacing: .34em; text-transform: uppercase; color: var(--gold); pointer-events: none; }
+.sp-tap.on { display: block; }
+#splash { cursor: default; }

@@ -162,11 +162,12 @@
     M.animate([...varL, ...agL], { opacity: 0 }, { duration: 0 });
 
     // 1) o ícone entra girando, saindo do desfoque
+    window.sfx?.play("logoIn");
     M.animate(glow, { opacity: [0, 0.6], scale: [0.4, 1] }, { duration: 0.6, ease: "easeOut" });
     await M.animate(logo, { opacity: [0, 1], scale: [0.25, 1.12], rotate: [-24, 0], filter: ["blur(10px)", "blur(0px)"] }, { duration: 0.55, ease: [0.2, 0.9, 0.3, 1.25] });
 
     // 2) estouro: o ícone comprime e volta, anéis de onda e faíscas douradas
-    window.sfx?.play("unlock");
+    window.sfx?.play("burst");
     M.animate(logo, { scale: [1.12, 0.84, 1.06, 1] }, { duration: 0.55, ease: [0.2, 0.9, 0.3, 1.2] });
     M.animate(glow, { opacity: [1, 0], scale: [1, 2.2] }, { duration: 0.8, ease: "easeOut" });
     M.animate(rings[0], { opacity: [0.95, 0], scale: [0.7, 2.6] }, { duration: 0.75, ease: [0.1, 0.8, 0.2, 1] });
@@ -186,6 +187,7 @@
     await wait(260);
 
     // 3) o nome abre ao lado do ícone, letra por letra
+    window.sfx?.play("reveal");
     M.animate(word, { maxWidth: [0, fullW + 4], opacity: [0, 1] }, { duration: 0.7, ease: [0.16, 1, 0.3, 1] });
     M.animate(varL, { opacity: [0, 1], y: [34, 0], filter: ["blur(6px)", "blur(0px)"] }, { type: "spring", stiffness: 300, damping: 22, delay: M.stagger(0.06, { startDelay: 0.12 }) });
     await M.animate(agL, { opacity: [0, 1], x: [-8, 0] }, { duration: 0.4, ease: "easeOut", delay: M.stagger(0.035, { startDelay: 0.35 }) });
@@ -195,6 +197,30 @@
       M.animate(load, { opacity: [0, 1], y: [10, 0] }, { duration: 0.4, ease: "easeOut" });
       await wait(150);
     }
+  };
+
+  // Quando o navegador bloqueia som, espera um toque antes da abertura (para ela tocar com som).
+  fx.gate = function (splash) {
+    return new Promise((resolve) => {
+      const logo = splash.querySelector(".sp-logo");
+      const tap = splash.querySelector(".sp-tap");
+      tap.classList.add("on");
+      M.animate(splash.querySelector(".sp-word"), { maxWidth: 0, opacity: 0 }, { duration: 0 });
+      M.animate(logo, { opacity: [0, 0.9], scale: [0.8, 0.92] }, { duration: 0.8, ease: "easeOut" });
+      const breathe = M.animate(logo, { scale: [0.92, 0.98, 0.92], opacity: [0.9, 1, 0.9] }, { duration: 2.4, repeat: Infinity, ease: "easeInOut", delay: 0.8 });
+      M.animate(tap, { opacity: [0, 1], y: [10, 0] }, { duration: 0.6, delay: 0.4, ease: "easeOut" });
+      const go = async () => {
+        splash.removeEventListener("pointerdown", go);
+        document.removeEventListener("keydown", go);
+        breathe.stop();
+        await M.animate([logo, tap], { opacity: 0, scale: 0.8 }, { duration: 0.22, ease: "easeIn" });
+        tap.classList.remove("on");
+        tap.style.opacity = ""; tap.style.transform = "";
+        resolve();
+      };
+      splash.addEventListener("pointerdown", go);
+      document.addEventListener("keydown", go);
+    });
   };
 
   fx.showLoad = async function (splash) {
@@ -276,6 +302,7 @@
   if (!on) {
     fx.intro = async () => {};
     fx.showLoad = async (splash) => (splash.querySelector(".sp-load").style.opacity = 1);
+    fx.gate = async () => {};
     fx.lockedState = (splash) => splash.classList.remove("gone");
     fx.authIn = async (splash) => splash.querySelector(".sp-auth").classList.add("on");
     fx.authFail = () => {};

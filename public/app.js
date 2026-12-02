@@ -182,6 +182,8 @@ async function boot() {
   const s = await api("/api/session");
   S.session = s;
   if (firstTime) {
+    // Sem permissão de som (iPhone, primeira visita): "Toque para entrar" antes da abertura.
+    if (window.sfx?.enabled() && !window.sfx.ready()) await fx.gate(splash);
     // A abertura roda junto com o carregamento; com senha, termina no cadeado.
     await fx.intro(splash, { showLoad: s.logged });
   } else if (!s.logged) {
@@ -231,7 +233,7 @@ function unlock(splash) {
       try {
         await api("/api/login", { body: { password: input.value } });
         msg.textContent = "";
-        window.sfx?.play("unlock");
+        window.sfx?.play("enter");
         await fx.authUnlock(splash);
         form.onsubmit = null;
         resolve();
