@@ -52,7 +52,8 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function toast(msg, err = false) {
+function toast(msg, err = false, sound) {
+  window.sfx?.play(sound || (err ? "error" : "success"));
   const t = $("#toast");
   t.textContent = msg;
   t.className = "show" + (err ? " err" : "");
@@ -77,7 +78,7 @@ async function busy(btn, fn) {
 
 /* ---------------- Papel de parede ---------------- */
 const WALLS = [
-  ["ouro", "Ônix & Ouro", "radial-gradient(circle at 30% 30%,#fff 0 6%,transparent 7%),radial-gradient(circle at 68% 62%,#f1c75a 0 7%,transparent 8%),radial-gradient(circle at 40% 78%,#c8921f 0 4%,transparent 5%),linear-gradient(135deg,#3a3a3a,#000)"],
+  ["ouro", "Black Premium", "radial-gradient(circle at 70% 20%,rgba(255,236,205,.25),transparent 45%),linear-gradient(135deg,#1c1a17,#050505)"],
   ["rubi", "Rubi", "linear-gradient(135deg,#ff2d55,#c2185b,#ff6a3d)"],
   ["por-do-sol", "Pôr do sol", "linear-gradient(135deg,#f97316,#ec4899,#facc15)"],
   ["aurora", "Aurora", "linear-gradient(135deg,#7c3aed,#06b6d4,#22c55e)"],
@@ -90,7 +91,6 @@ function getWall() {
 function setWall(w) {
   try { localStorage.setItem("va-wall", w); } catch {}
   document.body.dataset.wall = w;
-  window.gold?.toggle(w === "ouro");
 }
 document.body.dataset.wall = getWall();
 
@@ -106,11 +106,15 @@ function animateBars(root, vids) {
 let islandTimer = null;
 let islandData = [];
 async function refreshIsland() {
+  const before = new Map(islandData.map((v) => [v.id, v.status]));
   try {
     islandData = await api("/api/videos");
   } catch {
     return;
   }
+  // Avisa (com som) quando um vídeo termina de ser produzido.
+  const justDone = islandData.find((v) => v.status === "pronto" && before.get(v.id) && before.get(v.id) !== "pronto");
+  if (justDone) toast(`Vídeo pronto: ${justDone.title || justDone.idea?.title || ""}`, false, "done");
   const active = islandData.filter((v) => v.status === "produzindo" || v.status === "na_fila");
   const doing = islandData.find((v) => v.status === "produzindo");
   const el = $("#island");
@@ -156,9 +160,13 @@ function startIsland() {
     const p = $("#islandPanel");
     const open = !p.classList.contains("open");
     if (open) renderIslandPanel();
+    window.sfx?.play(open ? "open" : "close");
     fx.panel(p, open);
   };
-  $("#islandPanel").onclick = () => fx.panel($("#islandPanel"), false);
+  $("#islandPanel").onclick = () => {
+    window.sfx?.play("close");
+    fx.panel($("#islandPanel"), false);
+  };
   clearInterval(islandTimer);
   refreshIsland();
   islandTimer = setInterval(refreshIsland, 4000);
@@ -188,7 +196,7 @@ function showLogin(hasPassword = true) {
     <div class="lock-time" id="lockTime"></div>
     <div class="lock-date" id="lockDate"></div>
     <form class="card" id="lf">
-      <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><img class="logo" src="logo.svg" alt=""><span class="word">var<b>agente</b></span></div>
+      <div class="brand" style="padding:0;justify-content:flex-start;margin-bottom:12px"><img class="logo" src="logo.svg" alt=""><span class="word">Var<b>Agente</b></span></div>
       <h2>${hasPassword ? "Entrar" : "Crie sua senha"}</h2>
       <p class="muted small">${hasPassword ? "Digite a senha de acesso." : "Primeiro acesso: escolha a senha que protege o seu Var Agente."}</p>
       <label>Senha</label>
@@ -216,6 +224,7 @@ function showLogin(hasPassword = true) {
         fx.shake($("#lf"));
         throw err;
       }
+      window.sfx?.play("unlock");
       await fx.unlock($("#login"));
       window._fromLogin = true;
       boot();
@@ -270,7 +279,7 @@ function ideaCard(i, saved) {
       </div>
       ${i.notes ? `<div class="small muted">${esc(i.notes)}</div>` : ""}
       <div class="actions">
-        <button class="sm ${sel ? "green" : ""}" data-sel="${esc(key)}">${sel ? ic("check") + " Selecionada" : "Selecionar"}</button>
+        <button class="sm ${sel ? "green" : "ghost"}" data-sel="${esc(key)}">${sel ? ic("check") + " Selecionada" : "Selecionar"}</button>
         ${saved ? `<button class="sm danger" data-del="${i.id}">Apagar</button>` : `<button class="sm ghost" data-save="${esc(i.videoId)}">Salvar</button>`}
         ${i.url ? `<a class="btn ghost sm" href="${esc(i.url)}" target="_blank" rel="noopener">Ver</a>` : ""}
       </div>
@@ -281,7 +290,7 @@ function ideaCard(i, saved) {
 function pageIdeias() {
   const h = S.hunt;
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Passo 1</div><h1>Radar de ideias</h1><p class="muted">Escolha um nicho e o radar mostra vídeos que passaram muito da média do próprio canal — sinal de tema com demanda.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 1</div><h1>Radar de <em>ideias</em></h1><p class="muted">Escolha um nicho e o radar mostra vídeos que passaram muito da média do próprio canal — sinal de tema com demanda.</p></div></div>
     ${demoNotice()}
     <form class="card" id="hf">
       <div class="grid cols-4">
@@ -343,6 +352,7 @@ function pageIdeias() {
       }
       pageIdeias();
       fx.pop(view.querySelector(`[data-sel="${CSS.escape(key)}"]`)?.closest(".idea"));
+      if (S.selected.has(key)) window.sfx?.play("select");
     })
   );
   view.querySelectorAll("[data-save]").forEach((b) =>
@@ -446,7 +456,7 @@ function apStatus(m) {
 
 function pageMoldes(editing) {
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Passo 2</div><h1>Moldes de canal</h1><p class="muted">Um molde por canal: nicho, público, tom, voz e estilo visual. Configure uma vez e reutilize sempre.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 2</div><h1>Moldes de <em>canal</em></h1><p class="muted">Um molde por canal: nicho, público, tom, voz e estilo visual. Configure uma vez e reutilize sempre.</p></div>
       <button id="newM">${ic("plus")} Novo molde</button></div>
     <div id="formBox">${editing !== undefined ? moldeForm(editing) : ""}</div>
     ${S.moldes.length ? `<div class="grid cols-3">${S.moldes
@@ -544,7 +554,7 @@ function pageProduzir() {
   tomorrow.setHours(12, 0, 0, 0);
   const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Passo 3</div><h1>Linha de produção</h1><p class="muted">Junte ideias + molde e o agente cuida do roteiro, narração, edição, capa e SEO. Dá para produzir vários de uma vez.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 3</div><h1>Linha de <em>produção</em></h1><p class="muted">Junte ideias + molde e o agente cuida do roteiro, narração, edição, capa e SEO. Dá para produzir vários de uma vez.</p></div></div>
     ${demoNotice()}
     ${!S.moldes.length ? `<div class="notice">Você ainda não tem moldes. <a href="#moldes">Crie um molde</a> primeiro.</div>` : ""}
     <form class="card" id="pf">
@@ -658,7 +668,7 @@ function videoCard(v) {
 
 async function pageVideos() {
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1>Estúdio de upload</h1><p class="muted">Assista, ajuste título, descrição e tags, e publique ou agende direto no canal.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Passo 4</div><h1>Estúdio de <em>upload</em></h1><p class="muted">Assista, ajuste título, descrição e tags, e publique ou agende direto no canal.</p></div>
       <a class="btn" href="#produzir">${ic("plus")} Produzir mais</a></div>
     <div id="vlist" class="videos"><div class="empty">Carregando…</div></div>`;
   await renderVideos(true);
@@ -695,7 +705,7 @@ async function renderVideos(force) {
           await api(`/api/videos/${id}`, { method: "PATCH", body });
           const when = $("[data-u=when]", card).value;
           await api(`/api/videos/${id}/upload`, { body: { channelId: $("[data-u=channel]", card).value, publishAt: when ? new Date(when).toISOString() : null } });
-          toast(when ? "Agendado no YouTube!" : "Publicado no YouTube!");
+          toast(when ? "Agendado no YouTube!" : "Publicado no YouTube!", false, "upload");
         } else if (act === "retry") {
           await api(`/api/videos/${id}/retry`, { body: {} });
         } else if (act === "delete") {
@@ -718,7 +728,7 @@ function sparkline(values) {
 
 async function pagePainel() {
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Seus canais</div><h1>Visão geral</h1><p class="muted">Desempenho dos canais conectados nos últimos 28 dias e o andamento da produção.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Seus canais</div><h1>Visão <em>geral</em></h1><p class="muted">Desempenho dos canais conectados nos últimos 28 dias e o andamento da produção.</p></div>
       ${S.status.oauth ? `<a class="btn" href="/auth/google">${ic("plus")} Conectar canal</a>` : `<a class="btn ghost" href="#config">Configurar Google para conectar canais</a>`}</div>
     <div id="dash"><div class="empty">Carregando…</div></div>`;
   try {
@@ -781,7 +791,7 @@ const KEY_HELP = {
 function pageConfig() {
   const st = S.status;
   view.innerHTML = `
-    <div class="page-head"><div><div class="eyebrow">Ajustes</div><h1>Configurações</h1><p class="muted">As chaves ficam guardadas só no seu servidor. O site nunca mostra o valor de volta.</p></div></div>
+    <div class="page-head"><div><div class="eyebrow">Ajustes</div><h1><em>Configurações</em></h1><p class="muted">As chaves ficam guardadas só no seu servidor. O site nunca mostra o valor de volta.</p></div></div>
     <form class="card" id="cf">
       <h2>Chaves de API</h2>
       <div class="grid" style="margin-top:10px">
@@ -806,9 +816,13 @@ function pageConfig() {
       <div style="height:12px"></div>
       <div class="row"><button>Trocar senha</button><button type="button" class="ghost" id="logout">${ic("logout")} Sair</button></div>
     </form>
+    <div class="card"><div class="row" style="justify-content:space-between"><div><h2>Sons</h2><p class="muted small" style="margin:0">Efeitos ao tocar, concluir e quando um vídeo fica pronto. No iPhone, a chave de silencioso desliga os sons.</p></div>
+      <label class="switch"><input type="checkbox" id="sfxToggle" ${window.sfx?.enabled() ? "checked" : ""}><span></span></label></div></div>
     <div class="card"><h2>Papel de parede</h2><p class="muted small">Escolha as cores do fundo neste aparelho.</p>
       <div class="walls">${WALLS.map(([id, name, g]) => `<button class="wall-opt ${getWall() === id ? "sel" : ""}" data-wall="${id}" title="${name}" style="background:${g}"></button>`).join("")}</div></div>`;
   view.querySelectorAll("[data-wall]").forEach((b) => (b.onclick = () => { setWall(b.dataset.wall); pageConfig(); }));
+  const sw = $("#sfxToggle");
+  if (sw) sw.onchange = () => window.sfx?.set(sw.checked);
   $("#cf").onsubmit = (e) => {
     e.preventDefault();
     const body = {};
