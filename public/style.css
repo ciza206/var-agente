@@ -1,10 +1,13 @@
 /* Var Agente — visual "vidro": papel de parede vivo, cartões de vidro fosco, ilha dinâmica e dock flutuante. */
 :root {
-  --w1: #ff2d55; --w2: #c2185b; --w3: #ff6a3d; --w4: #3b0a1e; /* papel de parede (Rubi) */
-  --base: #12030a;
+  /* papel de parede padrão: Ônix & Ouro (preto, brilhos brancos e ouro) */
+  --w1: rgba(255, 255, 255, .34); --w2: #262626; --w3: rgba(214, 168, 58, .42); --w4: #000000;
+  --base: #050505;
+  --gold: #e6b94a; --gold-hi: #fff0b8; --gold-lo: #8a5f12;
+  --gold-grad: linear-gradient(135deg, #fff2c2 0%, #f1c75a 28%, #c8921f 55%, #f6d77b 75%, #9b6a14 100%);
   --glass: rgba(255, 255, 255, .10);
   --glass-2: rgba(255, 255, 255, .16);
-  --glass-strong: rgba(30, 8, 18, .55);
+  --glass-strong: rgba(12, 12, 12, .62);
   --stroke: rgba(255, 255, 255, .18);
   --stroke-soft: rgba(255, 255, 255, .10);
   --text: #ffffff;
@@ -12,7 +15,7 @@
   --faint: rgba(255, 255, 255, .42);
   --accent: #ffffff;
   --accent-ink: #111111;
-  --hot: #ff4d7d;
+  --hot: #e6b94a;
   --ok: #5af2a0;
   --warn: #ffd166;
   --danger: #ff6b7a;
@@ -23,13 +26,14 @@
   --blur: blur(28px) saturate(170%);
   color-scheme: dark;
 }
+body[data-wall="rubi"] { --w1: #ff2d55; --w2: #c2185b; --w3: #ff6a3d; --w4: #3b0a1e; --base: #12030a; --glass-strong: rgba(30, 8, 18, .55); --hot: #ff4d7d; }
 body[data-wall="aurora"] { --w1: #7c3aed; --w2: #06b6d4; --w3: #22c55e; --w4: #0b1030; --base: #050816; --glass-strong: rgba(8, 12, 36, .55); --hot: #a78bfa; }
 body[data-wall="oceano"] { --w1: #0ea5e9; --w2: #2563eb; --w3: #14b8a6; --w4: #04142e; --base: #020b19; --glass-strong: rgba(4, 16, 40, .55); --hot: #38bdf8; }
 body[data-wall="por-do-sol"] { --w1: #f97316; --w2: #ec4899; --w3: #facc15; --w4: #3a0d1f; --base: #170509; --glass-strong: rgba(40, 10, 16, .55); --hot: #fb923c; }
 body[data-wall="grafite"] { --w1: #52525b; --w2: #27272a; --w3: #71717a; --w4: #09090b; --base: #050505; --glass-strong: rgba(20, 20, 24, .6); --hot: #e4e4e7; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { background: #12030a; }
+html { background: #050505; }
 html, body { margin: 0; color: var(--text); }
 body { background: transparent; }
 body {
@@ -88,7 +92,7 @@ svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none;
 .island:hover { background: #000; }
 button.island { min-height: 38px; }
 .island .dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #1f1f1f; color: #fff; flex: none; }
-.island .dot.busy { background: var(--blue); }
+.island .dot.busy { background: var(--gold-grad); color: #1a1206; }
 .island .dot.ok { background: #1e3a2a; color: var(--ok); }
 .island .dot.busy svg { animation: spin 1.2s linear infinite; }
 .island .cam { width: 11px; height: 11px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #2b3b5a, #05070c 70%); margin-left: auto; flex: none; }
@@ -112,7 +116,7 @@ button.island { min-height: 38px; }
 header.top { position: fixed; left: 18px; top: 18px; bottom: 18px; width: 220px; z-index: 30; display: flex; flex-direction: column; gap: 16px; pointer-events: none; }
 header.top > * { pointer-events: auto; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
-.logo { width: 38px; height: 38px; flex: none; filter: drop-shadow(0 6px 14px rgba(255, 45, 85, .45)); }
+.logo { width: 38px; height: 38px; flex: none; filter: drop-shadow(0 6px 16px rgba(230, 185, 74, .35)); }
 .brand .word { font-weight: 700; letter-spacing: -0.045em; font-size: 21px; }
 .brand .word b { font-weight: 300; opacity: .75; margin-left: .16em; }
 nav.tabs { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: var(--r-xl); position: relative; }
@@ -159,14 +163,14 @@ button:hover, .btn:hover { background: #f1f1f1; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.ghost, .btn.ghost { background: rgba(255,255,255,.12); color: #fff; border: 1px solid var(--stroke); box-shadow: none; -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 button.ghost:hover, .btn.ghost:hover { background: rgba(255,255,255,.2); }
-button.green, .btn.green { background: var(--hot); color: #fff; }
+button.green, .btn.green { background: var(--gold-grad); color: #1a1206; }
 button.danger { background: rgba(255, 80, 100, .14); color: #ffb3bd; border: 1px solid rgba(255, 107, 122, .35); box-shadow: none; }
 button.sm, .btn.sm { padding: 6px 14px; min-height: 36px; font-size: 13px; }
 .icon-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.12); color: #fff; border: 1px solid var(--stroke-soft); }
 .badge svg { width: 13px; height: 13px; }
-.badge.hot { background: var(--hot); border-color: transparent; color: #fff; }
+.badge.hot { background: var(--gold-grad); border-color: transparent; color: #1a1206; box-shadow: 0 4px 14px -4px rgba(230, 185, 74, .6); }
 .badge.ok { background: rgba(90, 242, 160, .16); color: var(--ok); border-color: rgba(90, 242, 160, .35); }
 .badge.err { background: rgba(255, 107, 122, .16); color: #ffb3bd; border-color: rgba(255, 107, 122, .35); }
 .badge.demo { background: rgba(255, 209, 102, .16); color: var(--warn); border-color: rgba(255, 209, 102, .35); }
@@ -290,3 +294,15 @@ details[open] summary::before { transform: rotate(90deg); }
 /* Campos (principalmente data/hora no celular) nunca passam da largura do cartão. */
 input, select, textarea { min-width: 0; max-width: 100%; }
 .row > .grow, .grid > *, .video > * { min-width: 0; }
+
+/* ---------- Ônix & Ouro: pepitas de ouro e detalhes dourados ---------- */
+#gold { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+.gold-text { background: var(--gold-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.idea.sel { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 20px 50px -20px rgba(0,0,0,.6); }
+.style-opt.sel, .wall-opt.sel { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.switch input:checked + span { background: var(--gold-grad); }
+.eyebrow { color: var(--gold); }
+.kpi .k-ic { color: var(--gold); }
+.progress i { background: linear-gradient(90deg, #fff, #f6d77b); box-shadow: 0 0 14px rgba(246, 215, 123, .7); }
+.brand .word { color: #fff; }
+.lock-time { background: linear-gradient(180deg, #ffffff 30%, #d9d9d9 70%, #f1c75a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }

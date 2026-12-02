@@ -77,6 +77,7 @@ async function busy(btn, fn) {
 
 /* ---------------- Papel de parede ---------------- */
 const WALLS = [
+  ["ouro", "Ônix & Ouro", "radial-gradient(circle at 30% 30%,#fff 0 6%,transparent 7%),radial-gradient(circle at 68% 62%,#f1c75a 0 7%,transparent 8%),radial-gradient(circle at 40% 78%,#c8921f 0 4%,transparent 5%),linear-gradient(135deg,#3a3a3a,#000)"],
   ["rubi", "Rubi", "linear-gradient(135deg,#ff2d55,#c2185b,#ff6a3d)"],
   ["por-do-sol", "Pôr do sol", "linear-gradient(135deg,#f97316,#ec4899,#facc15)"],
   ["aurora", "Aurora", "linear-gradient(135deg,#7c3aed,#06b6d4,#22c55e)"],
@@ -84,11 +85,12 @@ const WALLS = [
   ["grafite", "Grafite", "linear-gradient(135deg,#52525b,#27272a,#71717a)"],
 ];
 function getWall() {
-  try { return localStorage.getItem("va-wall") || "rubi"; } catch { return "rubi"; }
+  try { return localStorage.getItem("va-wall") || "ouro"; } catch { return "ouro"; }
 }
 function setWall(w) {
   try { localStorage.setItem("va-wall", w); } catch {}
   document.body.dataset.wall = w;
+  window.gold?.toggle(w === "ouro");
 }
 document.body.dataset.wall = getWall();
 
